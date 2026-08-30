@@ -1,0 +1,131 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Job Autofill — profile</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+  body { max-width: 780px; margin: 0 auto; padding: 30px 22px 90px; }
+  header { margin-bottom: 6px; }
+  header p { color: var(--muted); margin: 6px 0 0; font-size: 13px; }
+  section { border-top: 1px solid var(--line); padding-top: 4px; }
+  .bar {
+    position: fixed; left: 0; right: 0; bottom: 0; background: var(--card);
+    border-top: 1px solid var(--line); padding: 11px 22px;
+    display: flex; align-items: center; gap: 12px; justify-content: flex-end;
+  }
+  .bar .spacer { flex: 1; }
+  #saved { color: var(--ok); font-size: 13px; opacity: 0; transition: opacity .2s; }
+  #saved.on { opacity: 1; }
+  .rule { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; margin-bottom: 8px; align-items: start; }
+  .rule button { padding: 7px 10px; }
+  .file { display: flex; align-items: center; gap: 12px; }
+  .badge {
+    font: 12px ui-monospace, monospace; background: var(--card); border: 1px solid var(--line);
+    border-radius: 5px; padding: 3px 8px; color: var(--muted);
+  }
+  .toggle { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+  .toggle input { width: auto; }
+  .toggle label { margin: 0; font-size: 13px; color: var(--ink); }
+  .learned-row {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; margin-bottom: 6px; font-size: 13px;
+  }
+  .learned-row .q { color: var(--muted); }
+  .learned-row .pill {
+    font-size: 11.5px; background: var(--card); border: 1px solid var(--accent); color: var(--accent);
+    border-radius: 20px; padding: 2px 9px; white-space: nowrap;
+  }
+  .learned-row .site { font-size: 11px; color: var(--faint); white-space: nowrap; }
+  .extract-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; margin-bottom: 6px; font-size: 13px;
+  }
+  .extract-row .k { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; }
+  .extract-row .v { flex: 1; margin: 0 10px; }
+</style>
+
+<header>
+  <h1 style="font-size:20px">Job Autofill</h1>
+  <p>Fill this in once. Every application form after that is one keystroke. Nothing leaves your machine unless you turn on the model layer below.</p>
+</header>
+
+<div id="form"></div>
+
+<section>
+  <h2>Resume file</h2>
+  <div class="file">
+    <input type="file" id="resume" accept=".pdf,.doc,.docx" style="font-size:13px">
+    <span class="badge" id="resumeName">none saved</span>
+  </div>
+  <p class="hint">Stored in the browser and attached to file upload inputs automatically. Some sites (Workday especially) still want you to pick it by hand.</p>
+</section>
+
+<section>
+  <h2>Extract from resume</h2>
+  <p class="hint" id="extractHint" style="margin-bottom:10px"></p>
+  <button id="extractBtn">Extract details with AI</button>
+  <div id="extractStatus" class="hint" style="margin-top:8px"></div>
+  <div id="extractReview" style="margin-top:10px"></div>
+</section>
+
+<section>
+  <h2>Your own answers</h2>
+  <p class="hint" style="margin-bottom:10px">Left side: words that appear in the question. Right side: what to type. Use <code>{{company}}</code> and <code>{{role}}</code> and they get swapped in per page.</p>
+  <div id="rules"></div>
+  <button id="addRule">Add answer</button>
+
+  <h2 style="margin-top:22px">Learned automatically</h2>
+  <p class="hint" style="margin-bottom:10px">Captured while filling real forms — from the "+" badge on an unrecognised field, or a one-click "always use this" confirmation. Delete any you don't want.</p>
+  <div id="learnedRules"></div>
+  <p class="hint" id="learnedEmpty">None yet.</p>
+</section>
+
+<section>
+  <h2>Model fallback (optional)</h2>
+  <div class="field">
+    <label for="llmScope">When should the model step in?</label>
+    <select id="llmScope">
+      <option value="off">Never — rules only, no network calls at all</option>
+      <option value="leftovers">On fields the rules could not match (recommended)</option>
+      <option value="everything">On every field — the model also checks the rules' work</option>
+    </select>
+  </div>
+  <div class="row">
+    <div class="field">
+      <label for="provider">Provider</label>
+      <select id="provider"></select>
+    </div>
+    <div class="field">
+      <label for="model">Model</label>
+      <input type="text" id="model" placeholder="provider default">
+    </div>
+  </div>
+  <div class="field">
+    <label for="apiKey">API key</label>
+    <input type="password" id="apiKey" placeholder="pasted here, stored locally">
+    <p class="hint" id="keyHint"></p>
+  </div>
+  <div class="field" id="baseUrlWrap" hidden>
+    <label for="baseUrl">Endpoint URL</label>
+    <input type="text" id="baseUrl" placeholder="https://…/v1/chat/completions">
+  </div>
+  <p class="hint">Your profile (minus the resume file) and the question labels are sent to the provider you pick — one request per form fill. Model-written answers are outlined in <b>amber</b> on the page: read those before you submit. The model is instructed never to invent an experience you have not written down, so story questions come back blank unless the box above gives it real material.</p>
+</section>
+
+<section>
+  <h2>Behaviour</h2>
+  <div class="toggle">
+    <input type="checkbox" id="overwrite">
+    <label for="overwrite">Overwrite fields that already have a value</label>
+  </div>
+</section>
+
+<div class="bar">
+  <span id="saved">Saved</span>
+  <div class="spacer"></div>
+  <button id="export">Export JSON</button>
+  <button id="import">Import JSON</button>
+  <button class="primary" id="save">Save profile</button>
+</div>
+
+<input type="file" id="importFile" accept="application/json" hidden>
+<script type="module" src="options.js"></script>

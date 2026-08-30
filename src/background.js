@@ -1,0 +1,169 @@
+import { SEED } from './seed.js';
+import { FIELD_LABELS } from './profile-schema.js';
+import { GROQ_API_KEY } from './secrets.js';
+import { answerUnmatched, extractResumeFields } from './llm.js';
+
+const DEFAULT_SETTINGS = {
+  overwrite: false, useLlm: false, llmScope: 'leftovers',
+  apiKey: '', provider: 'groq', model: '', baseUrl: ''
+};
+
+async function getAll() {
+  const { profile = {}, settings = {} } = await chrome.storage.local.get(['profile', 'settings']);
+  return { profile, settings: { ...DEFAULT_SETTINGS, ...settings } };
+}
+
+// Application forms are very often inside an iframe (SmartRecruiters, Greenhouse and
+// Workday all embed), so every frame gets the filler and reports back separately.
+async function inject(tabId) {
+  return chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    files: ['src/filler.js']
+  }).catch(() => chrome.scripting.executeScript({ target: { tabId }, files: ['src/filler.js'] }));
+}
+
+async function fill(tabId) {
+  let { profile, settings } = await getAll();
+  if (!Object.keys(profile).length) {
+    profile = { ...SEED };
+    await chrome.storage.local.set({ profile });
+  }
+  const profileKeys = Object.keys(profile).filter(k => k !== 'customRules' && profile[k]).length;
+
+  await inject(tabId);
+
+  const frames = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    args: [profile, settings],
+    func: (p, s) => {
+      if (!window.__jobAutofillRun) return null;
+      const base = Math.floor(Math.random() * 1e6) * 100;
+      return window.__jobAutofillRun(p, s, base);
+    }
+  });
+
+  const runs = frames.map(f => f.result).filter(Boolean);
+  const agg = {
+    filled: 0, scanned: 0, visible: 0, matchedButEmpty: 0, alreadyFilled: 0,
+    keys: [], unmatched: [], open: [], emptyKeys: [], frames: runs.length, profileKeys,
+    company: '', role: ''
+  };
+  for (const r of runs) {
+    agg.filled += r.filled || 0;
+    agg.scanned += r.scanned || 0;
+    agg.visible += r.visible || 0;
+    agg.matchedButEmpty += r.matchedButEmpty || 0;
+    agg.alreadyFilled += r.alreadyFilled || 0;
+    agg.keys.push(...(r.keys || []));
+    agg.emptyKeys.push(...(r.emptyKeys || []));
+    agg.unmatched.push(...(r.unmatched || []));
+    agg.open.push(...(r.open || []));
+    if (!agg.company && r.company) agg.company = r.company;
+    if (!agg.role && r.role) agg.role = r.role;
+  }
+  agg.unmatched = [...new Set(agg.unmatched)].slice(0, 12);
+  agg.emptyKeys = [...new Set(agg.emptyKeys)];
+
+  let answers = [];
+  if (settings.useLlm && settings.apiKey && agg.open.length) {
+    try {
+      answers = await answerUnmatched(agg.open.slice(0, 30), profile, agg, settings);
+      if (answers?.length) {
+        const applied = await chrome.scripting.executeScript({
+          target: { tabId, allFrames: true },
+          args: [answers],
+          func: a => (window.__jobAutofillApply ? window.__jobAutofillApply(a).filled : 0)
+        });
+        agg.llmFilled = applied.reduce((n, f) => n + (f.result || 0), 0);
+      }
+    } catch (e) {
+      agg.llmError = e.message;
+      answers = [];
+    }
+  }
+
+  const answeredIds = new Set(answers.map(a => a.id));
+  const unresolvedIds = agg.open.filter(f => !f.current && !answeredIds.has(f.id)).map(f => f.id);
+  const confirmable = answers
+    .filter(a => a.sourceKey)
+    .map(a => ({ id: a.id, profileKey: a.sourceKey, label: FIELD_LABELS[a.sourceKey] || a.sourceKey }));
+
+  if (unresolvedIds.length || confirmable.length) {
+    await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      args: [profile, unresolvedIds, confirmable],
+      func: (p, u, c) => (window.__jobAutofillAnnotate ? window.__jobAutofillAnnotate(p, u, c) : null)
+    }).catch(() => {});
+  }
+
+  return agg;
+}
+
+async function undo(tabId) {
+  const res = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: () => (window.__jobAutofillUndo ? window.__jobAutofillUndo().restored : 0)
+  }).catch(() => []);
+  return { restored: res.reduce((n, f) => n + (f.result || 0), 0) };
+}
+
+async function learnRule({ match, value, profileKey, site }) {
+  if (!match || (!value && !profileKey)) return { error: 'Nothing to learn' };
+  const { profile } = await getAll();
+  const rules = [...(profile.customRules || [])];
+  const rule = { match, learned: true, site: site || '' };
+  if (profileKey) rule.profileKey = profileKey; else rule.value = value;
+  rules.push(rule);
+  await chrome.storage.local.set({ profile: { ...profile, customRules: rules } });
+  return { customRules: rules };
+}
+
+async function extractResume(text, overrideSettings) {
+  const { settings } = await getAll();
+  const s = { ...settings, ...(overrideSettings || {}) };
+  if (!s.apiKey) return { error: 'Add an API key in options before extracting from a resume.' };
+  const fields = await extractResumeFields(text, s);
+  return { fields };
+}
+
+// A profile that was never saved is the most common reason nothing fills, so plant
+// the starting profile (and any local API key) the moment the extension is installed.
+chrome.runtime.onInstalled.addListener(async () => {
+  const { profile, settings } = await chrome.storage.local.get(['profile', 'settings']);
+  const next = {};
+
+  if (!profile || !Object.keys(profile).length) next.profile = { ...SEED };
+
+  const s = { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  if (!s.apiKey) {
+    if (GROQ_API_KEY) { s.apiKey = GROQ_API_KEY; s.provider = 'groq'; s.useLlm = true; }
+  }
+  next.settings = s;
+
+  await chrome.storage.local.set(next);
+});
+
+chrome.commands.onCommand.addListener(async (cmd) => {
+  if (cmd !== 'fill-form') return;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id) fill(tab.id).catch(() => {});
+});
+
+chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
+  if (msg?.type === 'FILL_TAB') {
+    fill(msg.tabId).then(sendResponse).catch(e => sendResponse({ error: e.message }));
+    return true;
+  }
+  if (msg?.type === 'UNDO_TAB') {
+    undo(msg.tabId).then(sendResponse).catch(() => sendResponse({ restored: 0 }));
+    return true;
+  }
+  if (msg?.type === 'LEARN_RULE') {
+    learnRule(msg).then(sendResponse).catch(e => sendResponse({ error: e.message }));
+    return true;
+  }
+  if (msg?.type === 'EXTRACT_RESUME') {
+    extractResume(msg.text, msg.settings).then(sendResponse).catch(e => sendResponse({ error: e.message }));
+    return true;
+  }
+});

@@ -1,0 +1,243 @@
+# How to use Job Autofill
+
+A Chrome extension that fills job application forms from a profile you write once.
+You open the application, press one key, read what it wrote, and submit yourself.
+
+**It never clicks Submit.** Every fill is yours to check first.
+
+---
+
+## 1. What it actually does
+
+| | |
+|---|---|
+| Fills | Text fields, dropdowns, radio buttons, textareas, and resume file uploads |
+| Skips on purpose | Passwords, payment fields, **checkboxes** (consent / "I agree" boxes are always yours), and Chrome's own pages |
+| Leaves alone | Any field that already has a value, unless you turn on *Overwrite* |
+| Never does | Submit, click Next, or create accounts |
+
+It works in two layers:
+
+1. **Rules** — a matcher reads each field's label, `aria-label`, legend, placeholder, `name`, `id` and the nearest text around it, then maps it to a profile entry. This is deterministic and free, and it is what handles Greenhouse / Lever / Ashby markup that has no real `<label>` tags.
+2. **The model (optional)** — anything the rules could not match gets handed to an LLM with your profile. Off by default. Turn it on only if you want the essay questions attempted.
+
+---
+
+## 2. One-time setup (about 5 minutes)
+
+### Step 1 — put the folder somewhere permanent
+
+Chrome loads an unpacked extension **from disk every time it starts**. If you delete or move this folder, the extension breaks. Put it somewhere you won't clean up — `~/Documents/job-autofill`, not `~/Downloads`.
+
+### Step 2 — create `src/secrets.js`
+
+**Do this before loading the extension, or nothing will work at all.** `src/background.js` imports this file statically, and a missing import kills the whole service worker — silently.
+
+```bash
+cp src/secrets.example.js src/secrets.js
+```
+
+Leave it empty. It's just a place to pre-plant an API key if you want one later.
+
+### Step 3 — load it into Chrome
+
+1. Go to `chrome://extensions`
+2. Turn on **Developer mode** (top-right toggle)
+3. Click **Load unpacked**
+4. Select this folder (the one containing `manifest.json`)
+
+Pin it to the toolbar so it's one click away — puzzle-piece icon → pin.
+
+If you see an error under the extension card, it is almost always the missing `secrets.js` from Step 2.
+
+### Step 4 — fill in your profile
+
+Click the extension → **Edit profile**. Or right-click the icon → Options.
+
+Fill in what applies. Every box you leave blank is a field the extension will skip on real forms and report back to you as "nothing saved for…".
+
+| Section | What goes in it |
+|---|---|
+| **Basics** | First / last / full / preferred name, email, phone |
+| **Links** | LinkedIn, GitHub, portfolio, X |
+| **Location** | Address, city, state, PIN/ZIP, country |
+| **Work** | Current company & title, years of experience, notice period, current & expected CTC, earliest start date, and three Yes/No answers: willing to relocate, authorised to work, needs sponsorship |
+| **Education** | College, degree, branch, graduation year, CGPA |
+| **Writing** | Short summary, cover letter, **detailed experience**, how you heard about us |
+| **Voluntary disclosures** | Gender, pronouns, race, Hispanic/Latino, veteran, disability, date of birth — the EEO block most US forms ask for. Leave blank to answer those by hand. |
+
+> **The one that matters most:** *Full name*, *email* and *phone*. If those three are empty the popup shows an amber dot and most forms will fill almost nothing.
+
+### Step 5 — press **Save profile**
+
+The button is in the bar at the bottom of the options page. **Nothing is stored until you press it.** Typing into the boxes and closing the tab saves nothing — this is the single most common reason people see "0 fields filled".
+
+You'll see a green *Saved* appear next to the button.
+
+### Step 6 — attach your resume
+
+Same options page, **Resume file** section. Pick your PDF (or .doc/.docx).
+
+- Must be **under 4 MB** — Chrome's storage rejects anything bigger and you'll get an alert.
+- It's stored inside the browser and attached to file-upload inputs automatically.
+- Alternative: drop a file literally named `resume.pdf` into this folder. That becomes the fallback for any install.
+- Press **Save profile** again after attaching.
+
+---
+
+## 3. Filling an actual application
+
+1. Open the job's application form. If it's behind an **Apply** button, click that first and wait for the form to appear.
+2. Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>, or click the extension → **Fill this form**.
+3. Read what it wrote.
+4. Tick the consent checkboxes yourself, fix anything wrong, and submit.
+
+### Reading the colours
+
+For a couple of seconds after a fill, every field it touched is outlined:
+
+| Outline | Meaning | What to do |
+|---|---|---|
+| **Solid green** | Filled by a rule, straight from your profile | Spot-check |
+| **Solid amber** | Written by the model | **Read every one of these before submitting** |
+| **Dashed amber** | Recognised the question but couldn't fill it — usually a dropdown with no matching option | Fill by hand |
+
+A toast appears bottom-right with the count and an **Undo** button. It disappears after ~7 seconds.
+
+### Reading the popup
+
+After a fill, the popup tells you:
+
+- `12 fields filled · 3 by the model (amber) · on Stripe` — the headline
+- `Nothing saved for: notice period, expected ctc` — profile gaps this form exposed. Go add them; the next form gets them free.
+- **Left for you:** — up to 6 questions it couldn't match at all
+- Bottom line: `48 fields · 2 frames · 26 profile entries` — fields seen, iframes checked, profile entries loaded
+
+### Undo
+
+**Undo** in the popup or on the toast. Be aware of what it can and cannot restore:
+
+- ✅ Restores text fields, textareas, and rule-filled dropdowns
+- ❌ Does **not** restore radio buttons, uploaded files, or model-filled dropdowns
+
+If you need a truly clean slate, reload the page.
+
+---
+
+## 4. Teaching it your own answers
+
+Options page → **Your own answers**. This is where you win back the questions the built-in rules will never guess.
+
+- **Left box:** a distinctive phrase that appears in the question. Lowercase plain words — punctuation is ignored during matching. It's a substring test, so keep it short and specific.
+- **Right box:** exactly what to type.
+
+Your answers are checked **before** all built-in rules, so you can override a bad default.
+
+`{{company}}` and `{{role}}` are substituted from the page — company from the URL or page title, role from the job heading.
+
+**Examples worth adding on day one:**
+
+| When the question says… | Answer with… |
+|---|---|
+| `why do you want to work` | Your real reason, with `{{company}}` in it |
+| `notice period` | `60 days, negotiable to 30` |
+| `how did you hear` | `LinkedIn` |
+| `github` | Your profile URL, if the built-in rule keeps missing |
+| `sponsorship` | `No` |
+| `pronouns` | Yours |
+
+Each application you do will show you one or two more questions to add here. After a week the list covers most of what you meet.
+
+---
+
+## 5. The model layer (optional)
+
+Options page → **Model fallback**. Three settings:
+
+| Mode | Behaviour |
+|---|---|
+| **Never** | Rules only. The extension makes **zero network calls**. This is the default. |
+| **On fields the rules could not match** | Only unmatched fields are sent. One request per fill. Recommended if you want it at all. |
+| **On every field** | Rule-filled fields go too, with their current values, so the model can correct a bad match. Slower, more tokens. |
+
+To enable it: pick a provider, paste an API key, press **Save profile**.
+
+| Provider | Free tier | Get a key |
+|---|---|---|
+| Groq | Yes | console.groq.com/keys |
+| OpenRouter | Yes (`:free` models) | openrouter.ai/keys |
+| Google Gemini | Yes | aistudio.google.com/apikey |
+| Cerebras | Yes | cloud.cerebras.ai |
+| Claude | Paid | console.anthropic.com |
+| Any OpenAI-compatible endpoint | — | enter the URL yourself |
+
+**What gets sent:** your profile as JSON (minus the resume file) plus the labels and options of the questions it's answering, to the provider you picked. Nothing else, and nothing at all if the mode is *Never*. The key is stored in this browser only.
+
+**It will not make things up.** The model is instructed never to narrate a project, incident, decision or metric that isn't written in your profile. Ask it "describe your hardest bug" with nothing to draw on and it returns the field **blank** rather than inventing a story you'd have to defend in an interview.
+
+To make it useful on those questions, fill in **Writing → "Detailed experience the model may quote from"**. Put your real material there — projects, numbers, what broke and how you fixed it, in your own words and at length. That box is the only thing standing between a blank essay field and a good one.
+
+It also won't praise the company or describe its mission — it doesn't know them, so it doesn't pretend to.
+
+---
+
+## 6. When it fills nothing
+
+The popup tells you which of these it is. In order of likelihood:
+
+| Popup says | Cause | Fix |
+|---|---|---|
+| "Your profile is empty" | You typed into options but never pressed **Save profile** | Press it |
+| "No form fields on this page" | The application is behind an **Apply** button, or on a later step | Click through to the real form first |
+| "Found N fields but none are visible" | Page still loading, or the fields are on a later step of the wizard | Wait a second and retry |
+| "Recognised N fields but your profile has nothing saved for…" | Real profile gaps | Add those entries |
+| "All N fields already had values" | The site pre-filled them (often from a resume parse) | Turn on **Overwrite** in options |
+| "Saw N fields but matched none" | Unusual markup | Add a **Your own answer** rule, or set the model to *every field* |
+| "Cannot run here" | A `chrome://` page or the Web Store | Nothing to do — Chrome blocks all extensions there |
+
+**Forms inside iframes** (SmartRecruiters, Greenhouse and Workday embeds) are handled — the filler is injected into every frame, and the popup's `frames` count shows how many it reached. The only side effect is that the company name shown may come from the wrapper page.
+
+**If nothing at all happens** — no toast, no popup response — check `chrome://extensions` for an error on the card, and confirm `src/secrets.js` exists. Then hit the reload arrow on the extension card.
+
+---
+
+## 7. Site-by-site notes
+
+| ATS | How it goes |
+|---|---|
+| **Greenhouse, Lever, Ashby, Workable, Recruitee, Breezy** | Best case. Contact fields, links, resume upload and the EEO block usually fill in one press. |
+| **SmartRecruiters** | Works — form is in an iframe, which is handled. |
+| **Workday** | The hard one. Its custom widgets aren't real `<select>` elements, so expect to do the dropdowns and often the resume by hand. Names, email and phone still land. |
+| **Company career pages** | Varies. Whatever it misses, add to *Your own answers* once and it's solved forever. |
+
+---
+
+## 8. Moving your profile between machines
+
+Options page bottom bar:
+
+- **Export JSON** — downloads `job-autofill-profile.json` with every field and all your custom answers. The **resume file is not included** (too large) — re-attach it on the new machine.
+- **Import JSON** — loads a file and saves immediately.
+
+Worth exporting once you've built up a good set of custom answers.
+
+---
+
+## 9. Before you hit Submit — a checklist
+
+1. Read every **amber** field, word for word.
+2. Tick the consent / agreement checkboxes — the extension never touches them.
+3. Check the resume actually attached (some sites, Workday especially, show a filename only after processing).
+4. Check salary, notice period and visa answers — these are the ones a wrong autofill costs you most.
+5. Check the company name in any "why us" answer is the right company.
+
+Then submit. That part is always yours.
+
+---
+
+## 10. Privacy
+
+- Your profile, resume and API key live in `chrome.storage.local` — this browser, this machine. Nothing is uploaded anywhere.
+- With the model layer set to **Never** (the default), the extension makes no network requests of any kind.
+- With it enabled, exactly one request per fill goes to the provider you chose, containing your profile text and the form's question labels. Never the resume file.
+- The extension requests broad host permissions because application forms live on thousands of domains; it only ever reads the page you press the shortcut on.

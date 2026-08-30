@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 440px; height: 280px; overflow: hidden; }
+  body {
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(120% 100% at 88% 6%, #17403c 0%, transparent 58%),
+      linear-gradient(158deg, #0e2422 0%, #081413 100%);
+    color: #e9f3f2; padding: 26px 28px; position: relative;
+  }
+  .head { display: flex; align-items: center; gap: 11px; margin-bottom: 20px; }
+  .head img { width: 34px; height: 34px; border-radius: 8px; }
+  .name { font-size: 22px; font-weight: 650; letter-spacing: -.025em; color: #fff; }
+  .rows { display: flex; flex-direction: column; gap: 9px; width: 268px; }
+  .row {
+    background: rgba(255,255,255,.045); border: 1.5px solid transparent;
+    border-radius: 7px; padding: 8px 11px; display: flex;
+    align-items: center; justify-content: space-between;
+  }
+  .row .lab { font-size: 10.5px; color: #7f9c99; letter-spacing: .04em; text-transform: uppercase; }
+  .row .val { font-size: 12.5px; color: #dcecea; font-weight: 500; }
+  .g { border-color: #29a89a; background: rgba(41,168,154,.10); }
+  .a { border-color: #c08a24; background: rgba(192,138,36,.10); }
+  .tag {
+    position: absolute; font-size: 9.5px; font-weight: 600; letter-spacing: .06em;
+    text-transform: uppercase; padding: 2px 7px; border-radius: 20px;
+  }
+  .foot {
+    position: absolute; left: 28px; bottom: 24px; right: 28px;
+    display: flex; align-items: baseline; justify-content: space-between;
+  }
+  .promise { font-size: 15px; font-weight: 600; color: #fff; letter-spacing: -.015em; }
+  .sub { font-size: 11.5px; color: #82a09d; margin-top: 3px; }
+  kbd {
+    font: 600 11px ui-monospace, SFMono-Regular, monospace; color: #a9ded8;
+    background: rgba(79,201,192,.13); border: 1px solid rgba(79,201,192,.32);
+    border-radius: 5px; padding: 3px 7px;
+  }
+</style>
+<div class="head">
+  <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAB/0lEQVR42u3dTUocARhF0bcBV+ksq3csgkHBkaCIP11V9zR804DvnthIm8p2g9fdv/tn9/52lZeYQSACRTGIEYVg/DAEg0cRGDkMwbBhBAYNIzBkGIEBwwgMF0dgtDAAg4URGCqOwEhhAAaKIzBOGIBh4giMAoBhqgAMEkdgDAAMAoADwAHgAHAAuAwAQ8QRGAEAQwDgAHAAOAAcAA4AB4AD4PL38PT4egCE49cRTPw2ggnfhjDx2wgmfhvBxG8jmPhtBBO/jWDitxFM/DaCid9GMOHbECZ+G8HEbyNYOf5v/FkAnCx+HcHEbyOY+G0EE7+NYOK3EazwY55PE08I4EjDXxnBxG8jmPhtBBO/jWDitxFM/DaCnfVHu6te5juA2Mf4bjDx2wi8BXgLAAAAAAAAAIDDAjgbnp/4WgH4YJAz/e0F4BuDXOXXwgH4g8e0HP29GoAvDHHVfxwKwCcjeF5RGIBH1YUBeFhlGED9Wb1pAPX4R9jkZgCEP8YuNwEg+HG28f8FxM+ngT4NBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg4gBeXgA0Aezt5VOx6CeBAAAAAAAAAGAMABwArgoAgnh8AAAAoA4Agnh8AACAoB4fAAAgqMeHQHwAAIAgHx8C8SEQHwLxIRAfBOEhEB8E4UEQHgbRAblQ4P87UU55/KvgcgAAAABJRU5ErkJggg==">
+  <div class="name">Job Autofill</div>
+</div>
+
+<div class="rows">
+  <div class="row g"><span class="lab">Email</span><span class="val">you@example.com</span></div>
+  <div class="row g"><span class="lab">Notice period</span><span class="val">60 days</span></div>
+  <div class="row a"><span class="lab">Why us?</span><span class="val">Drafted — review it</span></div>
+</div>
+
+<div class="foot">
+  <div>
+    <div class="promise">One keystroke. Every form.</div>
+    <div class="sub">It never submits anything for you.</div>
+  </div>
+  <kbd>⌥⇧F</kbd>
+</div>
