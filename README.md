@@ -26,6 +26,10 @@ On any application form: click the extension → **Fill this form**, or press <k
   once or to teach it for good. <kbd>Esc</kbd> clears every marker.
 - **Undo the fill** in the popup or the slip restores everything it touched
 
+If a form asks for a cover letter and you have not written one into your record, the model step
+drafts it from what your record actually holds and leaves `[square-bracket placeholders]` for the
+company-specific lines, so you swap those per application instead of rewriting the letter.
+
 ## How matching works
 
 `src/filler.js` reads each field's `<label>`, `aria-label`, `<legend>`, placeholder, `name`, `id`,

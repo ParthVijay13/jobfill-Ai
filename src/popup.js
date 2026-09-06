@@ -43,7 +43,7 @@ function renderTally(r) {
   const rows = [
     ['record', r.filled || 0, 'from your record'],
     ['model', r.llmFilled || 0, 'written by the model — read these'],
-    ['left', (r.unmatched || []).length, 'left for you']
+    ['left', r.left ?? (r.unmatched || []).length, 'left for you']
   ].filter(([, n]) => n > 0);
 
   const host = $('tally');
@@ -80,10 +80,13 @@ $('fill').addEventListener('click', async () => {
     const names = r.emptyKeys.map(k => k.replace(/([A-Z])/g, ' $1').toLowerCase()).join(', ');
     notes.push(`<span class="warn">Nothing saved for: ${esc(names)}</span>`);
   }
+  if (r.hasPlaceholders) {
+    notes.push('<span class="warn">Some answers have [placeholders] in square brackets. Swap those for this company before you send it.</span>');
+  }
   if (r.llmError) notes.push(`<span class="warn">The model step failed: ${esc(r.llmError)}</span>`);
   $('status').innerHTML = notes.join('<br>');
 
-  const left = r.unmatched || [];
+  const left = r.leftLabels?.length ? r.leftLabels : (r.unmatched || []);
   $('left').hidden = !left.length;
   if (left.length) {
     $('left').innerHTML = '<h3>left for you</h3><ul>' +

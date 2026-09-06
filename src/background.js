@@ -75,6 +75,8 @@ async function fill(tabId) {
           func: async a => (window.__jobAutofillApply ? (await window.__jobAutofillApply(a)).filled : 0)
         });
         agg.llmFilled = applied.reduce((n, f) => n + (f.result || 0), 0);
+        // Drafts like a cover letter come back with [bracketed] gaps to swap per company.
+        agg.hasPlaceholders = answers.some(a => /\[[^\]]{3,}\]/.test(a.value));
       }
     } catch (e) {
       agg.llmError = e.message;
@@ -83,11 +85,13 @@ async function fill(tabId) {
   }
 
   const answeredIds = new Set(answers.map(a => a.id));
+  // "Left for you" means exactly one thing everywhere: a field nothing could answer.
+  const unanswered = agg.open.filter(f => !f.current && !answeredIds.has(f.id));
+  agg.left = unanswered.length;
+  agg.leftLabels = [...new Set(unanswered.map(f => f.label).filter(Boolean))].slice(0, 6);
   // badgeable is decided in the page: only fields sitting in a form we actually
   // filled, and never the site's own search or newsletter boxes.
-  const unresolvedIds = agg.open
-    .filter(f => f.badgeable && !f.current && !answeredIds.has(f.id))
-    .map(f => f.id);
+  const unresolvedIds = unanswered.filter(f => f.badgeable).map(f => f.id);
   const confirmable = answers
     .filter(a => a.sourceKey)
     .map(a => ({ id: a.id, profileKey: a.sourceKey, label: FIELD_LABELS[a.sourceKey] || a.sourceKey }));

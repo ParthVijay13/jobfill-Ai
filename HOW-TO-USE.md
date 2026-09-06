@@ -106,6 +106,21 @@ A slip appears bottom-right with the tally and an **Undo the fill** button. It c
 about nine seconds, unless there are markers on the page — then it stays as their legend until you
 press **Hide markers** or <kbd>Esc</kbd>.
 
+### Cover letters
+
+Write one into your record and it is used verbatim, every time. Leave it blank and — if the model
+step is on — the model drafts one from what your record does hold: your title, summary, stories,
+employer and school, addressed to the company and role it read off the page.
+
+It never invents a reason for wanting *this* job. Anything it cannot know becomes a short
+placeholder in square brackets, at most two per letter:
+
+> What draws me here specifically is [the one thing about their product that got your attention].
+
+The popup says so when a draft contains placeholders. Swap them before you submit; the rest of the
+letter is reusable. If the model step is off, the field gets a violet marker instead so it is never
+silently left blank.
+
 ### The violet + markers
 
 Fields the matcher could not place get a small violet **+** beside them. Click one to type an answer

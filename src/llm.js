@@ -93,6 +93,9 @@ Rules:
 - Respect maxLength when given.
 - A field asking for something sensitive the profile does not cover (salary, notice period, visa status) is omitted, not guessed.
 - A field with a "current" value was already filled by the matcher. Leave it alone — omit it — unless that value is plainly wrong for the question, in which case return the corrected value.
+- A field with a "wants" key is one the matcher recognised, asking for a profile entry the candidate has not written. Answer it from the rest of the profile instead of omitting it.
+- wants "coverLetter": write the letter in the candidate's first person out of what the profile actually contains — their title, summary, stories, employer, school, the things they have really built. Address the company and role named above. Anything you cannot know from the profile — why this company in particular, which product or team, a specific shared value — must be left as a short square-bracket placeholder for the candidate to fill in per company, for example "[the one thing about their product that got your attention]". Two placeholders at most, and never guess your way past one. Do not praise or describe the company. Three short paragraphs at most, no flattery, no filler opener.
+- wants "summary" or "stories": restate what the profile already says about the candidate, tightened for the field. No placeholders — you have the material.
 - If your value for a field is copied directly from a single profile field with no rewriting — a name, a number, a URL, a plain yes/no — also return that profile field's JSON key as sourceKey. Leave sourceKey out entirely for anything you composed, rewrote, or drew from more than one field (cover letters, summaries, "why us" answers).
 - Do not praise the company or describe its mission, product or values — you do not know them. A "why do you want to work here" answer draws on what the candidate has actually built and what the role's title suggests, nothing else.
 
@@ -100,7 +103,7 @@ Reply with JSON only, shaped exactly as:
 {"answers":[{"id":<integer>,"value":"<text>","sourceKey":"<optional profile key>"}]}
 Return only the fields you are answering.`;
 
-function buildPayload(open, profile, pageInfo) {
+export function buildPayload(open, profile, pageInfo) {
   const safeProfile = { ...profile };
   delete safeProfile.resumeData;
   return {
@@ -113,6 +116,7 @@ function buildPayload(open, profile, pageInfo) {
       kind: f.kind,
       ...(f.options ? { options: f.options } : {}),
       ...(f.maxLength ? { maxLength: f.maxLength } : {}),
+      ...(f.wants ? { wants: f.wants } : {}),
       ...(f.current ? { current: f.current.slice(0, 200) } : {})
     }))
   };

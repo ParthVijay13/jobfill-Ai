@@ -101,6 +101,16 @@
     return tidy(clone.textContent);
   }
 
+  // The text immediately before a control labels that control and nothing else.
+  // Common in hand-rolled forms that never bothered with <label for>.
+  function precedingLabelText(el) {
+    let node = el.previousElementSibling;
+    while (node && !tidy(node.textContent)) node = node.previousElementSibling;
+    if (!node || node.matches(CONTROLS) || node.querySelector(CONTROLS)) return '';
+    const t = ownText(node);
+    return t && t.length <= 120 ? t : '';
+  }
+
   // The single best human-readable label for one control. Radio and checkbox
   // options live or die by this: it must be "Yes", never the whole question.
   function ownLabelText(el) {
@@ -114,7 +124,13 @@
       const t = ownText(l);
       if (t) return t.slice(0, 200);
     }
-    for (const attr of ['aria-label', 'title', 'placeholder', 'data-qa', 'data-automation-id']) {
+    const aria = tidy(el.getAttribute('aria-label'));
+    if (aria) return aria.slice(0, 200);
+
+    const before = precedingLabelText(el);
+    if (before) return before.slice(0, 200);
+
+    for (const attr of ['title', 'placeholder', 'data-qa', 'data-automation-id']) {
       const t = tidy(el.getAttribute(attr));
       if (t) return t.slice(0, 200);
     }
@@ -172,6 +188,21 @@
     push(wrapperText(el));
 
     return norm(parts.join(' '));
+  }
+
+  const URLISH = /^(https?:\/\/|www\.|[a-z0-9-]+\.[a-z]{2,}([\/?#]|$))/i;
+
+  // A last line of defence against a confident mismatch: whatever the label said,
+  // a phone number is not a URL and never belongs in one.
+  function fitsField(el, value) {
+    const v = String(value).trim();
+    if (!v) return true;
+    switch ((el.type || '').toLowerCase()) {
+      case 'url': return URLISH.test(v);
+      case 'email': return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+      case 'tel': return /\d/.test(v);
+      default: return true;
+    }
   }
 
   function isNoiseField(el, ctx) {
@@ -458,6 +489,18 @@
 
   // ---- fill run --------------------------------------------------------------
 
+  // Long answers the model may compose from the record, rather than copy out of it.
+  const WRITING_KEYS = new Set(['coverLetter', 'summary', 'stories']);
+
+  function matchRules(text) {
+    if (!text) return null;
+    for (const rule of RULES) {
+      if (rule.avoid && rule.avoid.test(text)) continue;
+      if (rule.re.test(text)) return rule.k;
+    }
+    return null;
+  }
+
   const history = [];
 
   function remember(el) {
@@ -540,12 +583,10 @@
           if (rule.match && ctx.includes(norm(rule.match))) { key = '__custom:' + rule.match; break; }
         }
       }
-      if (!key) {
-        for (const rule of RULES) {
-          if (rule.avoid && rule.avoid.test(ctx)) continue;
-          if (rule.re.test(ctx)) { key = rule.k; break; }
-        }
-      }
+      // The field's own label is the only text guaranteed to be about this field.
+      // Widening to the surrounding context is a fallback, not the first move —
+      // otherwise a neighbour's "Contact number" beats this field's own "URL".
+      if (!key) key = matchRules(norm(ownLabelText(el))) || matchRules(ctx);
       if (!key) {
         unmatched.push(ownLabelText(el));
         open.push(describe(el, ++handle));
@@ -561,8 +602,21 @@
         want = resolve(key, profile, vars);
       }
       if (want === undefined || want === null || want === '') {
+        // A blank name field is a gap in your record. A blank cover letter is a
+        // question, and the model can answer it from what the record does hold.
+        if (!key.startsWith('__custom:') && (el.tagName === 'TEXTAREA' || WRITING_KEYS.has(key))) {
+          open.push({ ...describe(el, ++handle), wants: key });
+          continue;
+        }
         diag.matchedButEmpty++;
         if (!key.startsWith('__custom:')) diag.emptyKeys.push(key);
+        continue;
+      }
+
+      if (!fitsField(el, want)) {
+        mark(el, 'miss');
+        unmatched.push(ownLabelText(el));
+        open.push(describe(el, ++handle));
         continue;
       }
 
@@ -661,7 +715,8 @@
       } catch { ok = false; }
       if (ok) { n++; mark(el, 'model'); } else history.pop();
     }
-    if (n) showSlip({ model: n });
+    // Anything the model answered is no longer left for you.
+    if (n) showSlip({ model: (slipState?.model || 0) + n, left: Math.max(0, (slipState?.left || 0) - n) });
     return { filled: n };
   }
 
@@ -770,7 +825,7 @@
             `<div class="r"><b class="num" style="color:${colour}">${n}</b><span>${text}</span></div>`).join('')
             || '<div class="r"><b class="num" style="color:#8C90B4">0</b><span>nothing matched here</span></div>'}
         </div>
-        ${s.markers ? `<div class="note">${s.markers} marker${s.markers === 1 ? '' : 's'} on the page ask what to answer. <kbd>Esc</kbd> hides them.</div>` : ''}
+        ${s.markers ? `<div class="note">${s.markers === 1 ? 'One marker on the page asks' : s.markers + ' markers on the page ask'} what to answer. <kbd>Esc</kbd> hides them.</div>` : ''}
         <div class="acts">
           <button class="act" id="undo">Undo the fill</button>
           ${s.markers ? '<button class="act" id="hide">Hide markers</button>' : ''}
