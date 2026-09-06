@@ -1,57 +1,135 @@
+/* Carbon copy: one record, pressed onto every form.
+   Violet is the transfer ink and marks anything taken from your own record.
+   Amber is spent on exactly one thing — text a model wrote, which you must read
+   before you submit it — so it never appears as decoration. */
+
 :root {
-  --bg: #f4f6f6;
-  --card: #ffffff;
-  --ink: #131a1b;
-  --muted: #5d6b6c;
-  --faint: #869394;
-  --line: #d8e0df;
-  --accent: #0d6a63;
-  --accent-ink: #ffffff;
-  --warn: #8a6410;
-  --ok: #0d6a63;
+  color-scheme: light dark;
+
+  --paper: #edeef4;
+  --sheet: #ffffff;
+  --ink: #15162b;
+  --muted: #565b7d;
+  --faint: #8286a6;
+  --rule: #d6d9e6;
+  --carbon: #4b32c3;
+  --carbon-solid: #4b32c3;
+  --carbon-soft: #ece9fb;
+  --carbon-ink: #ffffff;
+  --chevron: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="11" height="7" viewBox="0 0 11 7"><path d="M1 1l4.5 4.5L10 1" fill="none" stroke="%23565b7d" stroke-width="1.6" stroke-linecap="round"/></svg>');
+  --check: #9a5b08;
+  --field: #ffffff;
+
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
+
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d1313;
-    --card: #151d1d;
-    --ink: #e6eded;
-    --muted: #97a7a7;
-    --faint: #7c8b8b;
-    --line: #253232;
-    --accent: #4fc9c0;
-    --accent-ink: #06201e;
-    --warn: #d9b45e;
-    --ok: #4fc9c0;
+    --paper: #101223;
+    --sheet: #171a2e;
+    --ink: #e7e8f2;
+    --muted: #a2a6c6;
+    --faint: #7e83aa;
+    --rule: #282b45;
+    --carbon: #9b8cf5;
+    --carbon-solid: #5b4bd6;
+    --carbon-soft: #221f45;
+    --carbon-ink: #ffffff;
+    --chevron: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="11" height="7" viewBox="0 0 11 7"><path d="M1 1l4.5 4.5L10 1" fill="none" stroke="%23a2a6c6" stroke-width="1.6" stroke-linecap="round"/></svg>');
+    --check: #e8b04b;
+    --field: #0f1122;
   }
 }
+
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--paper);
   color: var(--ink);
-  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 13.5px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
 }
-h1 { font-size: 15px; margin: 0; letter-spacing: -.01em; }
+
+h1 {
+  font: 500 15px/1.2 var(--mono);
+  letter-spacing: .02em;
+  margin: 0;
+}
+
+/* Section names sit in the margin of the record, the way a clerk annotates one. */
 h2 {
-  font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
-  color: var(--faint); margin: 22px 0 10px; font-weight: 600;
+  font: 500 13px/1.4 var(--mono);
+  color: var(--ink);
+  margin: 0 0 4px;
+  letter-spacing: .01em;
 }
-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-input[type=text], input[type=email], input[type=tel], input[type=url], input[type=password], textarea, select {
-  width: 100%; padding: 7px 9px; font: inherit; font-size: 13px;
-  color: var(--ink); background: var(--card);
-  border: 1px solid var(--line); border-radius: 6px;
+
+label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 5px;
 }
-textarea { resize: vertical; min-height: 70px; }
-input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+
+input[type=text], input[type=email], input[type=tel], input[type=url],
+input[type=password], textarea, select {
+  width: 100%;
+  padding: 8px 10px;
+  font: 13px/1.5 var(--mono);
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  transition: border-color .12s, box-shadow .12s;
+}
+
+select {
+  appearance: none;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  padding-right: 32px;
+}
+
+input::placeholder, textarea::placeholder { color: var(--faint); font-family: var(--sans); }
+textarea { font-family: var(--sans); resize: vertical; min-height: 76px; }
+
+input:hover, textarea:hover, select:hover { border-color: var(--faint); }
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: var(--carbon);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--carbon) 22%, transparent);
+}
+
 button {
-  font: inherit; font-size: 13px; padding: 7px 13px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  font: 13px/1.2 var(--sans);
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+  color: var(--ink);
+  transition: border-color .12s, background .12s;
 }
-button:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
-button.primary:hover { filter: brightness(1.08); }
-.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.field { margin-bottom: 10px; }
-.hint { font-size: 12px; color: var(--faint); margin: 4px 0 0; }
-a { color: var(--accent); }
+button:hover { border-color: var(--carbon); }
+button:focus-visible { outline: 2px solid var(--carbon); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; border-color: var(--rule); }
+
+button.primary {
+  background: var(--carbon-solid);
+  color: var(--carbon-ink);
+  border-color: var(--carbon-solid);
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field { margin-bottom: 12px; }
+.hint { font-size: 12px; color: var(--faint); margin: 5px 0 0; line-height: 1.5; }
+a { color: var(--carbon); text-underline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

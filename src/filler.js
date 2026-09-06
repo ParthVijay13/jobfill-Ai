@@ -70,55 +70,115 @@
     { k: 'resume', re: /\b(resume|cv|curriculum vitae|upload)\b/ }
   ];
 
-  const YES = /^(yes|true|y|1)$/i;
-  const NO = /^(no|false|n|0)$/i;
+  // Fields that belong to the page furniture rather than to an application.
+  const NOISE_LABEL = /\b(search|filter|sort by|newsletter|subscribe|unsubscribe|sign ?in|log ?in|username|password|coupon|promo code|captcha)\b/;
+  const NOISE_CONTAINER = 'header,nav,footer,[role="search"],[role="navigation"],[role="banner"],[role="contentinfo"]';
 
   const norm = s => (s || '').toString().toLowerCase().replace(/[_\-\/]+/g, ' ').replace(/[^a-z0-9+ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const tidy = s => (s || '').toString().replace(/\s+/g, ' ').trim();
+
+  const isCombobox = el => el.getAttribute('role') === 'combobox' ||
+    (el.getAttribute('aria-autocomplete') === 'list' && el.hasAttribute('aria-expanded'));
 
   const isVisible = el => {
-    if (el.type === 'hidden' || el.disabled || el.readOnly) return false;
+    if (el.type === 'hidden' || el.disabled) return false;
+    if (el.readOnly && !isCombobox(el)) return false;
     const r = el.getBoundingClientRect();
     if (r.width < 2 && r.height < 2) return false;
     const st = getComputedStyle(el);
     return st.visibility !== 'hidden' && st.display !== 'none' && st.opacity !== '0';
   };
 
-  function contextFor(el) {
-    const parts = [];
-    const push = t => { if (t) parts.push(t.toString().slice(0, 200)); };
+  const CONTROLS = 'input:not([type="hidden"]),select,textarea';
 
+  // Text a node contributes on its own behalf: everything except the form controls
+  // inside it (and the labels wrapping them, which belong to those controls).
+  function ownText(node) {
+    if (!node) return '';
+    if (!node.querySelector(CONTROLS)) return tidy(node.innerText ?? node.textContent);
+    const clone = node.cloneNode(true);
+    clone.querySelectorAll('input,select,textarea,button,script,style,svg,option').forEach(n => n.remove());
+    return tidy(clone.textContent);
+  }
+
+  // The single best human-readable label for one control. Radio and checkbox
+  // options live or die by this: it must be "Yes", never the whole question.
+  function ownLabelText(el) {
+    const wrap = el.closest('label');
+    if (wrap) {
+      const t = ownText(wrap);
+      if (t) return t.slice(0, 200);
+    }
     if (el.id) {
       const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (l) push(l.innerText);
+      const t = ownText(l);
+      if (t) return t.slice(0, 200);
     }
-    const wrap = el.closest('label');
-    if (wrap) push(wrap.innerText);
+    for (const attr of ['aria-label', 'title', 'placeholder', 'data-qa', 'data-automation-id']) {
+      const t = tidy(el.getAttribute(attr));
+      if (t) return t.slice(0, 200);
+    }
+    const type = (el.type || '').toLowerCase();
+    if ((type === 'radio' || type === 'checkbox') && el.value) return tidy(el.value).slice(0, 200);
+    return tidy(el.name || el.id).slice(0, 200);
+  }
+
+  // Descriptive text from the field's own wrapper. Stops at any ancestor that holds
+  // a second control — that text describes a group, not this field — which is what
+  // keeps an unlabelled input from adopting a neighbour's label.
+  function wrapperText(el) {
+    let node = el.parentElement;
+    for (let i = 0; i < 4 && node; i++, node = node.parentElement) {
+      if (/^(FORM|BODY|MAIN|HTML)$/.test(node.tagName)) break;
+      if (node.querySelectorAll(CONTROLS).length > 1) break;
+      const t = ownText(node);
+      if (t && t.length < 200) return t;
+    }
+    return '';
+  }
+
+  // The question a radio/checkbox group is answering, read from the smallest
+  // ancestor that contains the whole group and nothing else.
+  function groupText(el) {
+    const type = (el.type || '').toLowerCase();
+    if (type !== 'radio' && type !== 'checkbox' || !el.name) return '';
+    let node = el.parentElement;
+    for (let i = 0; i < 6 && node; i++, node = node.parentElement) {
+      if (/^(BODY|MAIN|HTML)$/.test(node.tagName)) break;
+      const controls = [...node.querySelectorAll(CONTROLS)];
+      if (controls.length < 2) continue;
+      if (!controls.every(c => c.name === el.name)) break;
+      const t = ownText(node);
+      if (t && t.length < 300) return t;
+    }
+    return '';
+  }
+
+  function contextFor(el) {
+    const parts = [ownLabelText(el)];
+    const push = t => { if (t) parts.push(tidy(t).slice(0, 200)); };
 
     push(el.getAttribute('aria-label'));
     const lb = el.getAttribute('aria-labelledby');
-    if (lb) lb.split(/\s+/).forEach(id => push(document.getElementById(id)?.innerText));
-
-    const fs = el.closest('fieldset');
-    if (fs) push(fs.querySelector('legend')?.innerText);
-
+    if (lb) lb.split(/\s+/).forEach(id => push(ownText(document.getElementById(id))));
+    push(el.closest('fieldset')?.querySelector('legend')?.innerText);
     push(el.placeholder);
     push(el.name);
     push(el.id);
     push(el.getAttribute('data-qa'));
     push(el.getAttribute('data-automation-id'));
     push(el.getAttribute('title'));
+    push(groupText(el));
+    push(wrapperText(el));
 
-    // Nearest ancestor that also holds descriptive text (ATS markup rarely uses <label>).
-    let node = el.parentElement;
-    for (let i = 0; i < 4 && node; i++, node = node.parentElement) {
-      const own = [...node.childNodes]
-        .filter(n => n.nodeType === 3 || (n.nodeType === 1 && !n.matches('input,select,textarea,button')))
-        .map(n => (n.textContent || '').trim())
-        .join(' ')
-        .trim();
-      if (own && own.length < 180) { push(own); break; }
-    }
-    return norm(parts.join(' | '));
+    return norm(parts.join(' '));
+  }
+
+  function isNoiseField(el, ctx) {
+    if (NOISE_LABEL.test(ctx)) return true;
+    const furniture = el.closest(NOISE_CONTAINER);
+    // A <header> of its own inside the application form is still the form.
+    return !!furniture && !furniture.closest('form');
   }
 
   function detectCompany() {
@@ -171,46 +231,196 @@
   function fire(el) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    el.dispatchEvent(new Event('blur', { bubbles: true }));
+    // React maps onBlur to focusout; a synthetic non-bubbling blur reaches nobody.
+    el.dispatchEvent(new Event('focusout', { bubbles: true }));
+  }
+
+  function mouseSequence(el) {
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'pointerup', 'click']) {
+      try {
+        el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+      } catch {
+        el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+      }
+    }
+  }
+
+  // ---- option matching -------------------------------------------------------
+
+  const STOP = new Set(['the', 'a', 'an', 'of', 'to', 'in', 'for', 'and', 'or', 'my', 'is', 'are',
+    'be', 'on', 'at', 'with', 'that', 'this', 'it', 'you', 'your', 'please', 'am', 'as', 'by']);
+
+  const words = s => norm(s).split(' ').filter(Boolean);
+  const sameWord = (a, b) => a === b || (a.length >= 6 && b.length >= 6 && (a.startsWith(b) || b.startsWith(a)));
+  const hasWord = (set, w) => [...set].some(x => sameWord(x, w));
+
+  const AFFIRMATIVE = /^(yes|y|true|1)\b|\b(i am authoriz|i am authoris|i do have|i will require|i am legally|authorized to work|authorised to work)\b/;
+  const NEGATIVE = /^(no|n|false|0|not?)\b|\b(do not|does not|will not|am not|don t|doesn t|won t|no i)\b/;
+
+  // Yes/No answers are the ones a wrong guess hurts most, so polarity is a veto,
+  // never a score: an option that means the opposite can never win.
+  function polarity(text) {
+    const t = norm(text);
+    if (!t) return 0;
+    if (NEGATIVE.test(t)) return -1;
+    if (AFFIRMATIVE.test(t)) return 1;
+    return 0;
   }
 
   function scoreOption(text, want) {
     const t = norm(text), w = norm(want);
     if (!t || !w) return 0;
     if (t === w) return 100;
-    if (t.startsWith(w) || w.startsWith(t)) return 80;
-    if (t.includes(w) || w.includes(t)) return 60;
-    const wt = w.split(' ').filter(x => x.length > 2);
-    const hit = wt.filter(x => t.includes(x)).length;
-    return wt.length ? (hit / wt.length) * 40 : 0;
+
+    const tw = words(t), ww = words(w);
+    const tset = new Set(tw);
+    // "Yes" inside "Yes, I am authorized to work" — whole words only, so "Male"
+    // can no longer be read out of "Female".
+    if (ww.every(x => hasWord(tset, x))) return ww.length === tw.length ? 96 : 84;
+    const wset = new Set(ww);
+    if (tw.every(x => hasWord(wset, x))) return 80;
+
+    const wanted = ww.filter(x => !STOP.has(x));
+    const offered = tw.filter(x => !STOP.has(x));
+    if (!wanted.length || !offered.length) return 0;
+    const hits = wanted.filter(x => hasWord(tset, x)).length;
+    if (!hits) return 0;
+    // Both halves matter: how much of what we want the option covers, and how much
+    // of the option is actually about us. "India" vs "British Indian Ocean Territory"
+    // scores high on the first and low on the second, and so falls short.
+    return (hits / wanted.length) * 50 + (hits / offered.length) * 35;
+  }
+
+  const OPTION_FLOOR = 62;
+  const OPTION_MARGIN = 8;
+
+  const PLACEHOLDER_TEXT = /^(select|choose|pick|select one|select an option|choose one|choose an option|please select|please choose|none|n a|na|any|all|other)$/;
+
+  function isPlaceholderOption(opt, index) {
+    if (opt.disabled) return true;
+    const t = norm(opt.text);
+    if (!t) return true;
+    if (opt.value === '') return true;
+    // Only the leading option gets the benefit of the doubt, so a real answer
+    // like "Choose not to disclose" further down the list stays selectable.
+    return index === 0 && PLACEHOLDER_TEXT.test(t);
+  }
+
+  const BARE_YESNO = /^(yes|y|no|n|true|false)$/;
+
+  // A bare "Yes" has no words to match against "I do not require sponsorship for
+  // employment" — only a direction. So when that is all the profile says, answer on
+  // direction alone and take the most direct phrasing of it.
+  function pickByPolarity(candidates, want) {
+    const wantPolarity = polarity(want);
+    const w = norm(want);
+    const same = candidates.filter(c => polarity(c.text) === wantPolarity);
+    if (!same.length) return null;
+    return same.find(c => norm(c.text) === w)
+      || same.slice().sort((a, b) => norm(a.text).length - norm(b.text).length)[0];
+  }
+
+  // Picks from a list of {text, value} candidates. Returns null unless one is both
+  // over the bar and clearly ahead of the runner-up.
+  function pickBest(candidates, want) {
+    const wantPolarity = polarity(want);
+    if (wantPolarity && BARE_YESNO.test(norm(want))) return pickByPolarity(candidates, want);
+    let best = null, bestScore = 0, runnerUp = 0;
+    for (const c of candidates) {
+      if (wantPolarity && polarity(c.text) === -wantPolarity) continue;
+      const s = Math.max(scoreOption(c.text, want), c.value ? scoreOption(c.value, want) : 0);
+      if (s > bestScore) { runnerUp = bestScore; bestScore = s; best = c; }
+      else if (s > runnerUp) { runnerUp = s; }
+    }
+    if (!best || bestScore < OPTION_FLOOR) return null;
+    if (bestScore < 84 && bestScore - runnerUp < OPTION_MARGIN) return null;
+    return best;
+  }
+
+  function selectValue(el, option) {
+    const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    if (desc && desc.set) desc.set.call(el, option.value); else el.value = option.value;
+    if (el.value !== option.value) el.selectedIndex = option.index;
+    fire(el);
   }
 
   function fillSelect(el, want) {
-    const opts = [...el.options].filter(o => o.value !== '' && !/^(select|choose|please|--)/.test(norm(o.text)));
+    const opts = [...el.options].filter((o, i) => !isPlaceholderOption(o, i));
     if (!opts.length) return false;
-    let best = null, bestScore = 0;
-    for (const o of opts) {
-      const s = Math.max(scoreOption(o.text, want), scoreOption(o.value, want));
-      if (s > bestScore) { bestScore = s; best = o; }
-    }
-    if (!best || bestScore < 55) return false;
-    setter(el, best.value);
-    fire(el);
+    const best = pickBest(opts.map(o => ({ text: o.text, value: o.value, node: o })), want);
+    if (!best) return false;
+    selectValue(el, best.node);
     return true;
   }
 
+  function radioGroup(el) {
+    if (!el.name) return [el];
+    return [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
+  }
+
   function fillRadioGroup(el, want) {
-    const name = el.name;
-    if (!name) return false;
-    const group = [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(name)}"]`)];
-    let best = null, bestScore = 0;
-    for (const r of group) {
-      const label = norm(contextFor(r).split(' | ')[0] || r.value);
-      const s = Math.max(scoreOption(label, want), scoreOption(r.value, want));
-      if (s > bestScore) { bestScore = s; best = r; }
+    const group = radioGroup(el);
+    const best = pickBest(group.map(r => ({ text: ownLabelText(r), value: r.value, node: r })), want);
+    if (!best) return false;
+    best.node.click();
+    if (!best.node.checked) { best.node.checked = true; fire(best.node); }
+    return true;
+  }
+
+  // ---- comboboxes ------------------------------------------------------------
+
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  async function waitFor(fn, ms) {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const v = fn();
+      if (v) return v;
+      if (Date.now() >= deadline) return null;
+      await wait(40);
     }
-    if (!best || bestScore < 55) return false;
-    best.click();
+  }
+
+  function listboxFor(el) {
+    const id = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
+    const byId = id && document.getElementById(id);
+    const list = byId || el.closest('[role="combobox"]')?.parentElement?.querySelector('[role="listbox"]')
+      || document.querySelector('[role="listbox"]');
+    if (!list || list.hidden) return null;
+    return list.querySelector('[role="option"]') ? list : null;
+  }
+
+  // react-select, Ashby, Headless UI and friends: the value only sticks when one of
+  // the widget's own options is clicked, so open it, read the list, and click.
+  async function fillCombobox(el, want) {
+    const before = el.value;
+    const give_up = () => {
+      if (el.value !== before) { setter(el, before); fire(el); }
+      el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+      return false;
+    };
+
+    el.focus?.();
+    mouseSequence(el);
+    let list = await waitFor(() => listboxFor(el), 700);
+    if (!list) return give_up();
+
+    const read = () => [...list.querySelectorAll('[role="option"]')]
+      .filter(o => o.getAttribute('aria-disabled') !== 'true')
+      .map(o => ({ text: tidy(o.innerText ?? o.textContent), value: o.getAttribute('data-value') || '', node: o }));
+
+    let best = pickBest(read(), want);
+    if (!best) {
+      // Long lists are usually virtualised; typing is what loads the right slice.
+      setter(el, String(want).slice(0, 60));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: String(want)[0] || 'a' }));
+      list = (await waitFor(() => listboxFor(el), 700)) || list;
+      best = pickBest(read(), want);
+    }
+    if (!best) return give_up();
+
+    mouseSequence(best.node);
     return true;
   }
 
@@ -236,14 +446,43 @@
     return true;
   }
 
+  // A select resting on its placeholder is empty, whatever its value attribute says.
+  function currentValue(el) {
+    if (el.tagName === 'SELECT') {
+      const i = el.selectedIndex;
+      const opt = i >= 0 ? el.options[i] : null;
+      return !opt || isPlaceholderOption(opt, i) ? '' : el.value;
+    }
+    return el.value;
+  }
+
+  // ---- fill run --------------------------------------------------------------
+
   const history = [];
 
-  function mark(el, ok) {
-    const prev = el.style.outline;
-    el.style.outline = ok === 'llm' ? '2px solid #b07d1a'
-      : ok ? '2px solid #0e9f8f' : '2px dashed #d08b1f';
-    el.style.outlineOffset = '1px';
-    setTimeout(() => { el.style.outline = prev; }, 2600);
+  function remember(el) {
+    const type = (el.type || '').toLowerCase();
+    if (type === 'radio') {
+      const group = radioGroup(el);
+      if (history.some(h => h.group && h.group[0] === group[0])) return;
+      history.push({ group, before: group.find(r => r.checked) || null });
+    } else {
+      history.push({ el, before: el.value });
+    }
+  }
+
+  function mark(el, state) {
+    if (el.dataset.jafMarked) return;
+    el.dataset.jafMarked = '1';
+    const prev = { outline: el.style.outline, offset: el.style.outlineOffset };
+    el.style.outline = state === 'model' ? '2px solid #C98A20'
+      : state === 'ok' ? '2px solid #6C5CE0' : '2px dashed #8C90B4';
+    el.style.outlineOffset = '2px';
+    setTimeout(() => {
+      el.style.outline = prev.outline;
+      el.style.outlineOffset = prev.offset;
+      delete el.dataset.jafMarked;
+    }, 3000);
   }
 
   async function run(profile, settings, idBase = 0) {
@@ -252,11 +491,14 @@
     const fields = [...document.querySelectorAll('input, select, textarea')];
     const diag = { scanned: fields.length, visible: 0, matchedButEmpty: 0, alreadyFilled: 0, emptyKeys: [] };
     const seenRadioGroups = new Set();
+    const filledForms = new Set();
     const filled = [];
     const unmatched = [];
     const open = [];
     let handle = idBase;
     history.length = 0;
+
+    const formOf = el => el.form || el.closest('form') || document.body;
 
     for (const el of fields) {
       const type = (el.type || '').toLowerCase();
@@ -269,22 +511,24 @@
       }
       if (type === 'checkbox') continue;
       if (type === 'radio') {
-        const group = el.name ? [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)] : [el];
-        if (group.some(r => r.checked) && !overwrite) continue;
-      } else if (type !== 'file' && el.value && !overwrite) { diag.alreadyFilled++; continue; }
+        if (radioGroup(el).some(r => r.checked) && !overwrite) continue;
+      } else if (type !== 'file' && currentValue(el) && !overwrite) { diag.alreadyFilled++; continue; }
 
       const ctx = contextFor(el);
 
       if (type === 'file') {
         const attached = await fillFile(el, profile).catch(() => false);
         if (attached) {
-          filled.push({ key: 'resume', label: ctx.slice(0, 60) });
-          mark(el, true);
+          filled.push({ key: 'resume' });
+          filledForms.add(formOf(el));
+          mark(el, 'ok');
         } else {
-          unmatched.push(ctx.slice(0, 90) || 'file upload');
+          unmatched.push(ownLabelText(el) || 'Resume upload');
         }
         continue;
       }
+
+      if (isNoiseField(el, ctx)) continue;
 
       let key = null;
 
@@ -298,13 +542,13 @@
       }
       if (!key) {
         for (const rule of RULES) {
-          if (rule.types && !rule.types.includes(type)) continue;
           if (rule.avoid && rule.avoid.test(ctx)) continue;
           if (rule.re.test(ctx)) { key = rule.k; break; }
         }
       }
       if (!key) {
-        if (ctx) { unmatched.push(ctx.slice(0, 90)); open.push(describe(el, ctx, ++handle)); }
+        unmatched.push(ownLabelText(el));
+        open.push(describe(el, ++handle));
         continue;
       }
 
@@ -322,174 +566,339 @@
         continue;
       }
 
-      const before = type === 'file' ? '' : el.value;
       let ok = false;
-
       try {
         if (el.tagName === 'SELECT') {
+          remember(el);
           ok = fillSelect(el, want);
         } else if (type === 'radio') {
+          remember(el);
           ok = fillRadioGroup(el, want);
+        } else if (isCombobox(el)) {
+          remember(el);
+          ok = await fillCombobox(el, want);
         } else {
+          remember(el);
           let v = want;
           if (type === 'number') v = (String(want).match(/[\d.]+/) || [''])[0];
-          if (type === 'tel') v = String(want);
           setter(el, String(v));
           fire(el);
           ok = el.value !== '' || String(v) === '';
         }
-      } catch (e) { ok = false; }
+      } catch { ok = false; }
 
       if (ok) {
-        if (type !== 'file' && type !== 'radio') history.push({ el, before });
-        filled.push({ key, label: ctx.slice(0, 60) });
-        mark(el, true);
-        if (settings?.llmScope === 'everything' && type !== 'file') {
-          open.push({ ...describe(el, ctx, ++handle), current: el.value });
+        filled.push({ key });
+        filledForms.add(formOf(el));
+        mark(el, 'ok');
+        if (settings?.llmScope === 'everything') {
+          open.push({ ...describe(el, ++handle), current: currentValue(el) });
         }
       } else {
-        mark(el, false);
-        unmatched.push(ctx.slice(0, 90));
-        open.push(describe(el, ctx, ++handle));
+        history.pop();
+        mark(el, 'miss');
+        unmatched.push(ownLabelText(el));
+        open.push(describe(el, ++handle));
       }
     }
 
-    if (filled.length || open.length) toast(filled.length, unmatched.length, vars.company);
+    // A teach marker only makes sense beside the form we just worked on. If nothing
+    // filled anywhere, the page is a listing or a closed modal, not an application.
+    let budget = 12;
+    for (const f of open) {
+      f.badgeable = !f.current && filledForms.has(f.form) && budget > 0;
+      if (f.badgeable) budget--;
+      delete f.form;
+    }
+
+    const left = open.filter(f => !f.current).length;
+    if (filled.length || left) {
+      showSlip({ filled: filled.length, left, company: vars.company });
+    }
+
     return {
       ...diag,
       filled: filled.length,
       keys: filled.map(f => f.key),
-      unmatched: [...new Set(unmatched)].slice(0, 12),
+      unmatched: [...new Set(unmatched.filter(Boolean))].slice(0, 12),
       open: open.slice(0, 25),
       company: vars.company,
       role: vars.role
     };
   }
 
-  function describe(el, ctx, id) {
+  function describe(el, id) {
     el.setAttribute('data-jaf-id', String(id));
     const kind = el.tagName === 'SELECT' ? 'select'
       : el.tagName === 'TEXTAREA' ? 'textarea'
+      : isCombobox(el) ? 'select'
       : (el.type || 'text').toLowerCase();
-    const d = { id, label: ctx.slice(0, 160), kind };
-    if (kind === 'select') d.options = [...el.options].map(o => o.text.trim()).filter(Boolean).slice(0, 40);
-    if (kind === 'radio' && el.name) {
-      d.options = [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)]
-        .map(r => (contextFor(r).split(' | ')[0] || r.value).slice(0, 60));
+    const d = { id, label: ownLabelText(el) || tidy(wrapperText(el)).slice(0, 160), kind, form: el.form || el.closest('form') || document.body };
+    if (el.tagName === 'SELECT') {
+      d.options = [...el.options].filter((o, i) => !isPlaceholderOption(o, i)).map(o => tidy(o.text)).slice(0, 40);
+    } else if (isCombobox(el)) {
+      const list = listboxFor(el);
+      if (list) d.options = [...list.querySelectorAll('[role="option"]')].map(o => tidy(o.innerText ?? o.textContent)).slice(0, 40);
+    } else if ((el.type || '').toLowerCase() === 'radio') {
+      d.options = radioGroup(el).map(r => ownLabelText(r).slice(0, 60));
     }
     if (el.maxLength > 0) d.maxLength = el.maxLength;
     return d;
   }
 
-  function applyAnswers(answers) {
+  async function applyAnswers(answers) {
     let n = 0;
     for (const a of answers || []) {
       const el = document.querySelector(`[data-jaf-id="${CSS.escape(String(a.id))}"]`);
       if (!el || !a.value) continue;
       let ok = false;
       try {
+        remember(el);
         if (el.tagName === 'SELECT') ok = fillSelect(el, a.value);
         else if ((el.type || '').toLowerCase() === 'radio') ok = fillRadioGroup(el, a.value);
-        else { history.push({ el, before: el.value }); setter(el, String(a.value)); fire(el); ok = true; }
-      } catch (e) { ok = false; }
-      if (ok) { n++; mark(el, 'llm'); }
+        else if (isCombobox(el)) ok = await fillCombobox(el, a.value);
+        else { setter(el, String(a.value)); fire(el); ok = true; }
+      } catch { ok = false; }
+      if (ok) { n++; mark(el, 'model'); } else history.pop();
     }
-    if (n) toast(n, 0, 'model answers — amber, check them');
+    if (n) showSlip({ model: n });
     return { filled: n };
   }
 
   function undo() {
     let n = 0;
-    for (const { el, before } of history) {
-      if (!el.isConnected) continue;
-      setter(el, before);
-      fire(el);
-      n++;
+    for (const entry of history) {
+      if (entry.group) {
+        const live = entry.group.filter(r => r.isConnected);
+        if (!live.length) continue;
+        live.forEach(r => { r.checked = false; });
+        if (entry.before?.isConnected) entry.before.checked = true;
+        fire(live[0]);
+        n++;
+      } else if (entry.el.isConnected) {
+        setter(entry.el, entry.before);
+        fire(entry.el);
+        n++;
+      }
     }
     history.length = 0;
+    clearBadges();
     return { restored: n };
   }
 
-  function toast(count, missed, company) {
-    document.getElementById('__job-autofill-toast')?.remove();
-    const host = document.createElement('div');
-    host.id = '__job-autofill-toast';
-    host.style.cssText = 'position:fixed;z-index:2147483647;right:16px;bottom:16px;';
-    const sh = host.attachShadow({ mode: 'open' });
-    sh.innerHTML = `
-      <style>
-        .box{font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#10201f;color:#e6f0ef;
-             border:1px solid #1f3a38;border-radius:10px;padding:11px 13px;box-shadow:0 8px 28px rgba(0,0,0,.28);
-             display:flex;gap:12px;align-items:center;max-width:340px}
-        b{color:#5fd3c8;font-weight:600}
-        .sub{color:#8fa8a5;font-size:12px}
-        button{font:inherit;background:#1d3634;color:#bfe6e1;border:1px solid #2b514e;border-radius:6px;
-               padding:4px 9px;cursor:pointer}
-        button:hover{background:#264542}
-      </style>
-      <div class="box">
-        <div>
-          <div><b>${count}</b> field${count === 1 ? '' : 's'} filled${company ? ' · ' + company : ''}</div>
-          <div class="sub">${missed ? missed + ' left for you · nothing was submitted' : 'Nothing was submitted'}</div>
-        </div>
-        <button id="u">Undo</button>
-      </div>`;
-    sh.getElementById('u').onclick = () => { undo(); host.remove(); };
-    document.documentElement.appendChild(host);
-    setTimeout(() => host.remove(), 7000);
+  // ---- on-page surfaces ------------------------------------------------------
+  //
+  // Both surfaces live in closed-off shadow roots so the host page's CSS cannot
+  // reach them, and both are painted on the same dark "carbon slip" — a fixed
+  // palette, because they have to read the same over a black careers page and a
+  // white one.
+
+  const SURFACE = `
+    :host { all: initial; }
+    * { box-sizing: border-box; }
+    .card {
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #14162A; color: #E7E8F2;
+      border: 1px solid #2E3252; border-radius: 12px;
+      box-shadow: 0 18px 44px rgba(8, 9, 22, .42);
+    }
+    .num { font: 500 15px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    button {
+      font: 12.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: transparent; border: 0; cursor: pointer;
+    }
+    button.act {
+      background: #1E2138; color: #C9CCE8; border: 1px solid #343961;
+      border-radius: 7px; padding: 7px 11px;
+    }
+    button.act:hover { background: #272B47; border-color: #4A5090; }
+    button.pri { background: #5B4BD6; color: #fff; border-color: #5B4BD6; font-weight: 600; }
+    button.pri:hover { background: #6B5BE6; }
+    button:focus-visible { outline: 2px solid #8B7BF0; outline-offset: 2px; }
+  `;
+
+  let slipHost = null, slipState = null, slipTimer = null;
+
+  const blankTally = () => ({ filled: 0, model: 0, left: 0, markers: 0, company: '' });
+
+  function showSlip(patch) {
+    if (patch.filled !== undefined) slipState = blankTally();
+    slipState = { ...(slipState || blankTally()), ...patch };
+    renderSlip();
   }
+
+  function renderSlip() {
+    if (!slipState) return;
+    const s = slipState;
+    if (!slipHost) {
+      slipHost = document.createElement('div');
+      slipHost.id = '__job-autofill-slip';
+      slipHost.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;';
+      slipHost.attachShadow({ mode: 'open' });
+      document.documentElement.appendChild(slipHost);
+    }
+    const rows = [
+      ['filled', s.filled, 'from your record', '#8B7BF0'],
+      ['model', s.model, 'written by the model', '#E8B04B'],
+      ['left', s.left, 'left for you', '#8C90B4']
+    ].filter(([, n]) => n > 0);
+
+    slipHost.shadowRoot.innerHTML = `
+      <style>
+        ${SURFACE}
+        .card { width: 268px; padding: 0; overflow: hidden; animation: rise .22s ease-out; }
+        @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+        @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+        .top { display: flex; align-items: baseline; justify-content: space-between;
+               padding: 11px 14px 9px; border-bottom: 1px solid #23263F; }
+        .who { font: 500 11.5px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .04em; color: #7E83AA; }
+        .co { font-size: 12px; color: #C9CCE8; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tally { padding: 9px 14px 11px; }
+        .r { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: baseline; padding: 2px 0; }
+        .r .num { text-align: right; }
+        .r span { font-size: 12.5px; color: #A7ABCB; }
+        .note { padding: 0 14px 11px; font-size: 11.5px; color: #7E83AA; }
+        .note kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid #343961;
+                    border-radius: 4px; padding: 0 4px; color: #A7ABCB; }
+        .acts { display: flex; gap: 7px; padding: 0 14px 13px; }
+        .acts button { flex: 1; }
+      </style>
+      <div class="card">
+        <div class="top"><span class="who">job autofill</span><span class="co">${esc(s.company)}</span></div>
+        <div class="tally">
+          ${rows.map(([k, n, text, colour]) =>
+            `<div class="r"><b class="num" style="color:${colour}">${n}</b><span>${text}</span></div>`).join('')
+            || '<div class="r"><b class="num" style="color:#8C90B4">0</b><span>nothing matched here</span></div>'}
+        </div>
+        ${s.markers ? `<div class="note">${s.markers} marker${s.markers === 1 ? '' : 's'} on the page ask what to answer. <kbd>Esc</kbd> hides them.</div>` : ''}
+        <div class="acts">
+          <button class="act" id="undo">Undo the fill</button>
+          ${s.markers ? '<button class="act" id="hide">Hide markers</button>' : ''}
+        </div>
+      </div>`;
+
+    const sh = slipHost.shadowRoot;
+    sh.getElementById('undo').onclick = () => { undo(); dismissSlip(); };
+    sh.getElementById('hide')?.addEventListener('click', () => clearBadges());
+
+    clearTimeout(slipTimer);
+    // Markers need their legend to stay put; a plain tally does not.
+    if (!s.markers) slipTimer = setTimeout(dismissSlip, 9000);
+  }
+
+  function dismissSlip() {
+    clearTimeout(slipTimer);
+    slipHost?.remove();
+    slipHost = null;
+    slipState = null;
+  }
+
+  const esc = s => (s || '').toString().replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+  // ---- teach markers ---------------------------------------------------------
 
   let badgeHost = null;
+  let badges = [];
+  let badgeUrl = '';
+  let badgeTimer = null;
+  let syncQueued = false;
 
   function clearBadges() {
-    document.getElementById('__job-autofill-badges')?.remove();
+    badges = [];
+    badgeHost?.remove();
     badgeHost = null;
+    clearInterval(badgeTimer);
+    badgeTimer = null;
+    removeEventListener('scroll', queueSync, true);
+    removeEventListener('resize', queueSync);
+    document.removeEventListener('keydown', onBadgeKey, true);
+    if (slipState) showSlip({ markers: 0 });
   }
 
-  function badgeShadow() {
-    if (badgeHost) return badgeHost;
-    const host = document.createElement('div');
-    host.id = '__job-autofill-badges';
-    host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646;';
-    const sh = host.attachShadow({ mode: 'open' });
-    sh.innerHTML = `
-      <style>
-        .badge{position:absolute;pointer-events:auto;width:20px;height:20px;border-radius:50%;
-          border:1.5px solid #10201f;cursor:pointer;font:12px/18px system-ui,sans-serif;text-align:center;
-          box-shadow:0 2px 6px rgba(0,0,0,.25)}
-        .badge.unknown{background:#f2c14e;color:#3a2a05}
-        .badge.confirm{background:#0e9f8f;color:#e6f0ef}
-        .pop{position:absolute;pointer-events:auto;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-          background:#10201f;color:#e6f0ef;border:1px solid #1f3a38;border-radius:10px;padding:11px 13px;
-          box-shadow:0 8px 28px rgba(0,0,0,.28);width:250px}
-        .pop .lbl{font-size:12px;color:#8fa8a5;margin-bottom:7px}
-        .pop input{width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid #2b514e;
-          background:#0d1a19;color:#e6f0ef;font:inherit;margin-bottom:8px}
-        .pop .row{display:flex;gap:7px}
-        .pop button{font:inherit;font-size:12px;background:#1d3634;color:#bfe6e1;border:1px solid #2b514e;
-          border-radius:6px;padding:6px 9px;cursor:pointer;flex:1}
-        .pop button.pri{background:#0e9f8f;color:#06201e;border-color:#0e9f8f;font-weight:600}
-        .pop button:hover{filter:brightness(1.12)}
-      </style>`;
-    document.documentElement.appendChild(host);
-    badgeHost = host;
-    return host;
+  function onBadgeKey(e) {
+    if (e.key === 'Escape' && badges.length) clearBadges();
   }
 
-  function placeBadgeButton(sh, el, kind) {
-    const r = el.getBoundingClientRect();
-    const btn = document.createElement('button');
-    btn.className = 'badge ' + kind;
-    btn.textContent = kind === 'confirm' ? '✓' : '+';
-    btn.style.left = (r.right + 4) + 'px';
-    btn.style.top = (r.top - 2) + 'px';
-    sh.appendChild(btn);
-    return btn;
+  function queueSync() {
+    if (syncQueued) return;
+    syncQueued = true;
+    const go = () => { syncQueued = false; syncBadges(); };
+    typeof requestAnimationFrame === 'function' ? requestAnimationFrame(go) : setTimeout(go, 16);
   }
 
-  // Known v1 limitation: badges are positioned once, at annotate time, and do
-  // not reposition on scroll/resize — same "good enough, temporary" precedent
-  // as the existing outline/toast UI.
+  // Markers are absolutely placed against a moving page, so their one job between
+  // renders is to keep up with it — and to disappear the moment their field does.
+  function syncBadges() {
+    if (!badgeHost) return;
+    if (location.href !== badgeUrl) return clearBadges();
+
+    for (const b of [...badges]) {
+      if (!b.el.isConnected || !isVisible(b.el)) {
+        b.node.remove();
+        b.pop?.remove();
+        badges = badges.filter(x => x !== b);
+        continue;
+      }
+      const r = b.el.getBoundingClientRect();
+      const off = r.bottom < 4 || r.top > innerHeight - 4 || r.right < 4 || r.left > innerWidth - 4;
+      b.node.hidden = off;
+      if (off) { b.pop?.remove(); b.pop = null; continue; }
+      b.node.style.left = Math.min(innerWidth - 26, r.right + 6) + 'px';
+      b.node.style.top = Math.max(2, r.top + (r.height - 20) / 2) + 'px';
+      if (b.pop) placePopover(b.pop, b.node);
+    }
+    if (!badges.length) clearBadges();
+  }
+
+  function badgeLayer() {
+    if (badgeHost) return badgeHost.shadowRoot;
+    badgeHost = document.createElement('div');
+    badgeHost.id = '__job-autofill-badges';
+    badgeHost.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646;';
+    const sh = badgeHost.attachShadow({ mode: 'open' });
+    sh.innerHTML = `<style>
+      ${SURFACE}
+      .marker {
+        position: absolute; pointer-events: auto; width: 20px; height: 20px;
+        border-radius: 6px; cursor: pointer; padding: 0;
+        font: 600 13px/18px ui-monospace, Menlo, monospace;
+        background: #191C30; color: #A99BF5; border: 1px solid #5B4BD6;
+        box-shadow: 0 2px 8px rgba(8, 9, 22, .35);
+      }
+      .marker:hover { background: #5B4BD6; color: #fff; }
+      .marker.solid { background: #5B4BD6; color: #fff; border-color: #6B5BE6; }
+      .marker.solid:hover { background: #6B5BE6; }
+      .marker[hidden] { display: none; }
+      .pop { position: absolute; pointer-events: auto; width: 262px; padding: 12px 13px 13px; }
+      .pop .q { font-size: 12px; color: #A7ABCB; margin: 0 0 9px; line-height: 1.4; }
+      .pop input {
+        width: 100%; padding: 7px 9px; margin-bottom: 9px; border-radius: 7px;
+        border: 1px solid #343961; background: #0F1122; color: #E7E8F2;
+        font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      .pop input:focus { outline: 2px solid #5B4BD6; outline-offset: -1px; border-color: transparent; }
+      .pop .row { display: flex; gap: 7px; }
+      .pop .row button { flex: 1; }
+    </style>`;
+    document.documentElement.appendChild(badgeHost);
+
+    badgeUrl = location.href;
+    addEventListener('scroll', queueSync, { capture: true, passive: true });
+    addEventListener('resize', queueSync);
+    document.addEventListener('keydown', onBadgeKey, true);
+    // Catches the things no event announces: a modal closing, an SPA route change,
+    // a step of the form collapsing behind an accordion.
+    badgeTimer = setInterval(syncBadges, 400);
+    return sh;
+  }
+
+  function placePopover(pop, marker) {
+    const r = marker.getBoundingClientRect();
+    const w = 262;
+    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left - w + 20)) + 'px';
+    const below = r.bottom + 8;
+    pop.style.top = (below + 150 > innerHeight ? Math.max(8, r.top - 158) : below) + 'px';
+  }
 
   function findProfileKeyForValue(text, profile) {
     const t = norm(text);
@@ -505,89 +914,99 @@
     return chrome.runtime.sendMessage({ type: 'LEARN_RULE', ...rule, site: location.hostname }).catch(() => {});
   }
 
-  function openTeachPopover(sh, btn, el, ctx, profile) {
-    sh.getElementById('__jaf-pop')?.remove();
+  function openPopover(sh, badge, html, wire) {
+    sh.querySelectorAll('.pop').forEach(p => p.remove());
+    badges.forEach(b => { b.pop = null; });
     const pop = document.createElement('div');
-    pop.id = '__jaf-pop';
-    pop.className = 'pop';
-    const r = btn.getBoundingClientRect();
-    pop.style.left = Math.max(8, r.left - 220) + 'px';
-    pop.style.top = (r.bottom + 6) + 'px';
-    pop.innerHTML = `
-      <div class="lbl">${ctx.slice(0, 90).replace(/</g, '&lt;')}</div>
-      <input type="text" placeholder="answer with…">
-      <div class="row">
-        <button class="once">Just this once</button>
-        <button class="pri remember">Fill + remember</button>
-      </div>`;
+    pop.className = 'pop card';
+    pop.innerHTML = html;
     sh.appendChild(pop);
-    const input = pop.querySelector('input');
-    input.focus();
-
-    const write = value => { setter(el, value); fire(el); mark(el, true); };
-
-    pop.querySelector('.once').onclick = () => {
-      const v = input.value.trim();
-      if (v) write(v);
-      pop.remove();
-    };
-    pop.querySelector('.remember').onclick = () => {
-      const v = input.value.trim();
-      if (!v) return;
-      write(v);
-      const linkedKey = findProfileKeyForValue(v, profile);
-      sendLearn(linkedKey ? { match: ctx.slice(0, 160), profileKey: linkedKey } : { match: ctx.slice(0, 160), value: v });
-      btn.remove();
-      pop.remove();
-    };
+    badge.pop = pop;
+    placePopover(pop, badge.node);
+    wire(pop, () => { pop.remove(); badge.pop = null; });
+    return pop;
   }
 
-  function openConfirmPopover(sh, btn, label, ctx, profileKey) {
-    sh.getElementById('__jaf-pop')?.remove();
-    const pop = document.createElement('div');
-    pop.id = '__jaf-pop';
-    pop.className = 'pop';
-    const r = btn.getBoundingClientRect();
-    pop.style.left = Math.max(8, r.left - 220) + 'px';
-    pop.style.top = (r.bottom + 6) + 'px';
-    pop.innerHTML = `
-      <div class="lbl">Always fill this with your ${label}?</div>
+  function teachPopover(sh, badge, profile) {
+    openPopover(sh, badge, `
+      <p class="q">${esc(badge.label)}</p>
+      <input type="text" placeholder="What should go here?" aria-label="Answer for this field">
       <div class="row">
-        <button class="no">No</button>
-        <button class="pri yes">Yes</button>
-      </div>`;
-    sh.appendChild(pop);
-    pop.querySelector('.no').onclick = () => pop.remove();
-    pop.querySelector('.yes').onclick = () => {
-      sendLearn({ match: ctx.slice(0, 160), profileKey });
-      btn.remove();
-      pop.remove();
-    };
+        <button class="act once">Just this once</button>
+        <button class="act pri remember">Fill and remember</button>
+      </div>`, (pop, close) => {
+      const input = pop.querySelector('input');
+      input.focus();
+      const write = v => { setter(badge.el, v); fire(badge.el); mark(badge.el, 'ok'); };
+      const submit = keep => {
+        const v = input.value.trim();
+        if (!v) return input.focus();
+        write(v);
+        if (keep) {
+          const linked = findProfileKeyForValue(v, profile);
+          sendLearn(linked ? { match: badge.match, profileKey: linked } : { match: badge.match, value: v });
+          badge.node.remove();
+          badges = badges.filter(b => b !== badge);
+          if (slipState) showSlip({ markers: badges.length });
+        }
+        close();
+        if (!badges.length) clearBadges();
+      };
+      input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(true); } };
+      pop.querySelector('.once').onclick = () => submit(false);
+      pop.querySelector('.remember').onclick = () => submit(true);
+    });
+  }
+
+  function confirmPopover(sh, badge, label, profileKey) {
+    openPopover(sh, badge, `
+      <p class="q">Always answer “${esc(badge.label)}” with your ${esc(label)}?</p>
+      <div class="row">
+        <button class="act no">Not this one</button>
+        <button class="act pri yes">Always use it</button>
+      </div>`, (pop, close) => {
+      pop.querySelector('.no').onclick = close;
+      pop.querySelector('.yes').onclick = () => {
+        sendLearn({ match: badge.match, profileKey });
+        badge.node.remove();
+        badges = badges.filter(b => b !== badge);
+        close();
+        badges.length ? showSlip({ markers: badges.length }) : clearBadges();
+      };
+    });
+  }
+
+  function addBadge(sh, el, kind, label, onOpen) {
+    const node = document.createElement('button');
+    node.className = 'marker' + (kind === 'confirm' ? ' solid' : '');
+    node.textContent = kind === 'confirm' ? '✓' : '+';
+    node.setAttribute('aria-label', (kind === 'confirm' ? 'Always use this answer for ' : 'Teach Job Autofill: ') + label);
+    node.title = node.getAttribute('aria-label');
+    sh.appendChild(node);
+    const badge = { el, node, label, match: contextFor(el).slice(0, 160), pop: null };
+    badges.push(badge);
+    node.onclick = e => { e.stopPropagation(); badge.pop ? (badge.pop.remove(), badge.pop = null) : onOpen(badge); };
+    return badge;
   }
 
   function annotate(profile, unresolved, confirmable) {
     clearBadges();
-    if (!unresolved.length && !confirmable.length) return;
-    const host = badgeShadow();
-    const sh = host.shadowRoot;
+    const live = id => document.querySelector(`[data-jaf-id="${CSS.escape(String(id))}"]`);
+    const wanted = [
+      ...unresolved.map(id => ({ el: live(id), kind: 'teach' })),
+      ...confirmable.map(c => ({ el: live(c.id), kind: 'confirm', ...c }))
+    ].filter(x => x.el && isVisible(x.el));
+    if (!wanted.length) return { markers: 0 };
 
-    for (const id of unresolved) {
-      const el = document.querySelector(`[data-jaf-id="${CSS.escape(String(id))}"]`);
-      if (!el) continue;
-      const ctx = contextFor(el);
-      const btn = placeBadgeButton(sh, el, 'unknown');
-      btn.title = 'Teach this field';
-      btn.onclick = () => openTeachPopover(sh, btn, el, ctx, profile);
+    const sh = badgeLayer();
+    for (const w of wanted) {
+      const label = ownLabelText(w.el);
+      if (w.kind === 'confirm') addBadge(sh, w.el, 'confirm', label, b => confirmPopover(sh, b, w.label, w.profileKey));
+      else addBadge(sh, w.el, 'teach', label, b => teachPopover(sh, b, profile));
     }
-
-    for (const c of confirmable) {
-      const el = document.querySelector(`[data-jaf-id="${CSS.escape(String(c.id))}"]`);
-      if (!el) continue;
-      const ctx = contextFor(el);
-      const btn = placeBadgeButton(sh, el, 'confirm');
-      btn.title = `Always use ${c.label}?`;
-      btn.onclick = () => openConfirmPopover(sh, btn, c.label, ctx, c.profileKey);
-    }
+    syncBadges();
+    if (slipState) showSlip({ markers: badges.length });
+    return { markers: badges.length };
   }
 
   window.__jobAutofillRun = (profile, settings, idBase) => run(profile || {}, settings || {}, idBase || 0);
@@ -595,4 +1014,5 @@
   window.__jobAutofillUndo = () => undo();
   window.__jobAutofillAnnotate = (profile, unresolved, confirmable) =>
     annotate(profile || {}, unresolved || [], confirmable || []);
+  window.__jobAutofillSyncBadges = () => syncBadges();
 })();

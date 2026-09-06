@@ -66,13 +66,13 @@ Fill in what applies. Every box you leave blank is a field the extension will sk
 | **Writing** | Short summary, cover letter, **detailed experience**, how you heard about us |
 | **Voluntary disclosures** | Gender, pronouns, race, Hispanic/Latino, veteran, disability, date of birth — the EEO block most US forms ask for. Leave blank to answer those by hand. |
 
-> **The one that matters most:** *Full name*, *email* and *phone*. If those three are empty the popup shows an amber dot and most forms will fill almost nothing.
+> **The one that matters most:** *Full name*, *email* and *phone*. If those three are empty the popup shows an amber dot and says so, and most forms will fill almost nothing.
 
 ### Step 5 — press **Save profile**
 
 The button is in the bar at the bottom of the options page. **Nothing is stored until you press it.** Typing into the boxes and closing the tab saves nothing — this is the single most common reason people see "0 fields filled".
 
-You'll see a green *Saved* appear next to the button.
+You'll see *saved* appear next to the button.
 
 ### Step 6 — attach your resume
 
@@ -98,27 +98,39 @@ For a couple of seconds after a fill, every field it touched is outlined:
 
 | Outline | Meaning | What to do |
 |---|---|---|
-| **Solid green** | Filled by a rule, straight from your profile | Spot-check |
+| **Solid violet** | Filled by a rule, straight from your record | Spot-check |
 | **Solid amber** | Written by the model | **Read every one of these before submitting** |
-| **Dashed amber** | Recognised the question but couldn't fill it — usually a dropdown with no matching option | Fill by hand |
+| **Dashed grey** | Recognised the question but couldn't answer it — usually a dropdown with no honest option | Fill by hand |
 
-A toast appears bottom-right with the count and an **Undo** button. It disappears after ~7 seconds.
+A slip appears bottom-right with the tally and an **Undo the fill** button. It clears itself after
+about nine seconds, unless there are markers on the page — then it stays as their legend until you
+press **Hide markers** or <kbd>Esc</kbd>.
+
+### The violet + markers
+
+Fields the matcher could not place get a small violet **+** beside them. Click one to type an answer
+for this form only, or to answer *and* remember it for every form after this. They only ever appear
+beside fields in a form it actually filled — never on a job listing, a site search box or a newsletter
+signup — and they follow their field as you scroll, disappearing when it does.
 
 ### Reading the popup
 
 After a fill, the popup tells you:
 
-- `12 fields filled · 3 by the model (amber) · on Stripe` — the headline
-- `Nothing saved for: notice period, expected ctc` — profile gaps this form exposed. Go add them; the next form gets them free.
-- **Left for you:** — up to 6 questions it couldn't match at all
-- Bottom line: `48 fields · 2 frames · 26 profile entries` — fields seen, iframes checked, profile entries loaded
+- A tally: how many came **from your record**, how many were **written by the model**, how many are
+  **left for you**. The three counts are coloured to match the outlines on the page.
+- `Nothing saved for: notice period, expected ctc` — gaps this form exposed in your record. Go add
+  them; the next form gets them free.
+- **left for you** — up to 6 questions it couldn't match at all
+- A closing line: how many fields it scanned, across how many frames, and how many entries your
+  record holds
 
 ### Undo
 
-**Undo** in the popup or on the toast. Be aware of what it can and cannot restore:
+**Undo the fill**, in the popup or on the slip. Be aware of what it can and cannot restore:
 
-- ✅ Restores text fields, textareas, and rule-filled dropdowns
-- ❌ Does **not** restore radio buttons, uploaded files, or model-filled dropdowns
+- ✅ Restores text fields, textareas, dropdowns and radio buttons — whether a rule or the model filled them
+- ❌ Does **not** detach an uploaded resume
 
 If you need a truly clean slate, reload the page.
 
@@ -197,7 +209,7 @@ The popup tells you which of these it is. In order of likelihood:
 
 **Forms inside iframes** (SmartRecruiters, Greenhouse and Workday embeds) are handled — the filler is injected into every frame, and the popup's `frames` count shows how many it reached. The only side effect is that the company name shown may come from the wrapper page.
 
-**If nothing at all happens** — no toast, no popup response — check `chrome://extensions` for an error on the card, and confirm `src/secrets.js` exists. Then hit the reload arrow on the extension card.
+**If nothing at all happens** — no slip, no popup response — check `chrome://extensions` for an error on the card, and confirm `src/secrets.js` exists. Then hit the reload arrow on the extension card.
 
 ---
 

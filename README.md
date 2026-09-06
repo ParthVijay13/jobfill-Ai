@@ -19,10 +19,12 @@ It never submits anything.
 
 On any application form: click the extension → **Fill this form**, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.
 
-- Green outline — filled from your profile by a rule
+- Violet outline — filled from your record by a rule
 - Amber outline — written by the model, **read it before submitting**
-- Dashed amber — matched but could not be filled; left for you
-- **Undo** in the popup or the toast restores everything it touched
+- Dashed grey — recognised the question but could not answer it; left for you
+- Violet **+** marker — an unrecognised field in the form it just filled. Click it to answer
+  once or to teach it for good. <kbd>Esc</kbd> clears every marker.
+- **Undo the fill** in the popup or the slip restores everything it touched
 
 ## How matching works
 

@@ -1,37 +1,60 @@
 const $ = id => document.getElementById(id);
-const statusEl = $('status');
-const missEl = $('miss');
+const esc = s => (s || '').toString().replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+
+const clear = () => {
+  $('tally').hidden = true;
+  $('left').hidden = true;
+  $('status').innerHTML = '';
+  $('meta').textContent = '';
+};
 
 (async () => {
   const { profile = {} } = await chrome.storage.local.get('profile');
   const ready = profile.email || profile.firstName || profile.fullName;
-  $('dot').style.background = ready ? 'var(--ok)' : 'var(--warn)';
-  if (!ready) statusEl.innerHTML = 'No profile saved yet. Open <b>Edit profile</b>, check the details, and hit Save.';
+  if (!ready) {
+    $('dot').style.background = 'var(--check)';
+    $('ready').textContent = 'no record yet';
+    $('status').innerHTML = 'Nothing is saved yet. Open <b>Edit your record</b>, fill in your details, and press <b>Save record</b>.';
+  }
 })();
 
+// Every one of these says what to do next, not just what went wrong.
 function diagnose(r) {
   if (r.profileKeys === 0) {
-    return 'Your profile is empty. Open <b>Edit profile</b> and press <b>Save profile</b> — the form fields on that page are not saved until you do.';
+    return 'Your record is empty. Open <b>Edit your record</b> and press <b>Save record</b> — what you type on that page is not kept until you do.';
   }
   if (r.scanned === 0) {
     return `No form fields on this page (${r.frames} frame${r.frames === 1 ? '' : 's'} checked). If the application opens behind an <b>Apply</b> button, click that first, then fill.`;
   }
   if (r.visible === 0) {
-    return `Found ${r.scanned} fields but none are visible yet — the form may still be loading, or it is on a later step.`;
+    return `Found ${r.scanned} fields but none are on screen yet. The form may still be loading, or it may be on a later step.`;
   }
   if (r.matchedButEmpty) {
     const names = (r.emptyKeys || []).map(k => k.replace(/([A-Z])/g, ' $1').toLowerCase()).join(', ');
-    return `Recognised ${r.matchedButEmpty} field${r.matchedButEmpty === 1 ? '' : 's'} but your profile has nothing saved for ${names || 'them'}. Add those on the options page.`;
+    return `Recognised ${r.matchedButEmpty} field${r.matchedButEmpty === 1 ? '' : 's'}, but your record has nothing saved for ${names || 'them'}. Add those on the record page.`;
   }
   if (r.alreadyFilled) {
-    return `All ${r.alreadyFilled} fields already had values. Turn on <b>Overwrite</b> in options to replace them.`;
+    return `All ${r.alreadyFilled} fields already had answers. Turn on <b>Overwrite</b> on the record page to replace them.`;
   }
-  return `Saw ${r.visible} fields but matched none. Copy a question into <b>Your own answers</b>, or switch the model step to <b>every field</b>.`;
+  return 'Nothing here matched your record. Add the question to <b>Your own answers</b>, or set the model step to <b>every field</b>.';
+}
+
+function renderTally(r) {
+  const rows = [
+    ['record', r.filled || 0, 'from your record'],
+    ['model', r.llmFilled || 0, 'written by the model — read these'],
+    ['left', (r.unmatched || []).length, 'left for you']
+  ].filter(([, n]) => n > 0);
+
+  const host = $('tally');
+  host.hidden = !rows.length;
+  host.innerHTML = rows.map(([cls, n, text]) =>
+    `<div class="r ${cls}"><span class="n">${n}</span><span class="t">${text}</span></div>`).join('');
 }
 
 $('fill').addEventListener('click', async () => {
-  statusEl.textContent = 'Scanning…';
-  missEl.innerHTML = '';
+  clear();
+  $('status').textContent = 'Scanning this page…';
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
 
@@ -39,43 +62,44 @@ $('fill').addEventListener('click', async () => {
   try {
     r = await chrome.runtime.sendMessage({ type: 'FILL_TAB', tabId: tab.id });
   } catch {
-    statusEl.textContent = 'Cannot run here. Chrome blocks extensions on its own pages and the Web Store.';
+    $('status').textContent = 'Cannot run here. Chrome blocks extensions on its own pages and on the Web Store.';
     return;
   }
   if (!r || r.error) {
-    statusEl.textContent = r?.error || 'Nothing happened — try reloading the page.';
+    $('status').textContent = r?.error || 'Nothing happened. Reload the page and try again.';
     return;
   }
 
-  const total = (r.filled || 0) + (r.llmFilled || 0);
-  if (total === 0) {
-    statusEl.innerHTML = diagnose(r);
-  } else {
-    const bits = [`<b>${total}</b> field${total === 1 ? '' : 's'} filled`];
-    if (r.llmFilled) bits.push(`${r.llmFilled} by the model (amber)`);
-    if (r.company) bits.push(`on ${r.company}`);
-    statusEl.innerHTML = bits.join(' · ') + '<br>Check it over — nothing is submitted.';
-    if (r.emptyKeys?.length) {
-      const names = r.emptyKeys.map(k => k.replace(/([A-Z])/g, ' $1').toLowerCase()).join(', ');
-      statusEl.innerHTML += `<br><span style="color:var(--warn)">Nothing saved for: ${names}</span>`;
-    }
-  }
+  renderTally(r);
 
-  if (r.llmError) statusEl.innerHTML += `<br><span style="color:var(--warn)">Model step failed: ${r.llmError}</span>`;
+  const total = (r.filled || 0) + (r.llmFilled || 0);
+  const notes = [];
+  if (total === 0) notes.push(diagnose(r));
+  else notes.push(`Nothing was submitted${r.company ? ` on ${esc(r.company)}` : ''}. Read it over before you send it.`);
+  if (r.emptyKeys?.length && total > 0) {
+    const names = r.emptyKeys.map(k => k.replace(/([A-Z])/g, ' $1').toLowerCase()).join(', ');
+    notes.push(`<span class="warn">Nothing saved for: ${esc(names)}</span>`);
+  }
+  if (r.llmError) notes.push(`<span class="warn">The model step failed: ${esc(r.llmError)}</span>`);
+  $('status').innerHTML = notes.join('<br>');
 
   const left = r.unmatched || [];
+  $('left').hidden = !left.length;
   if (left.length) {
-    missEl.innerHTML = '<li style="border:0;color:var(--muted);padding-bottom:3px">Left for you:</li>' +
-      left.slice(0, 6).map(l => `<li>${l.replace(/</g, '&lt;')}</li>`).join('');
+    $('left').innerHTML = '<h3>left for you</h3><ul>' +
+      left.slice(0, 6).map(l => `<li title="${esc(l)}">${esc(l)}</li>`).join('') + '</ul>';
   }
-  missEl.innerHTML += `<li style="border-top:1px solid var(--line);color:var(--faint);margin-top:5px;padding-top:4px">${r.scanned} fields · ${r.frames} frame${r.frames === 1 ? '' : 's'} · ${r.profileKeys} profile entries</li>`;
+
+  $('meta').textContent = `Scanned ${r.scanned} fields across ${r.frames} frame${r.frames === 1 ? '' : 's'}. Your record holds ${r.profileKeys} entries.`;
 });
 
 $('undo').addEventListener('click', async () => {
+  clear();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const r = await chrome.runtime.sendMessage({ type: 'UNDO_TAB', tabId: tab.id }).catch(() => null);
-  statusEl.textContent = r?.restored ? `Restored ${r.restored} field${r.restored === 1 ? '' : 's'}.` : 'Nothing to undo.';
-  missEl.innerHTML = '';
+  $('status').textContent = r?.restored
+    ? `Put back ${r.restored} field${r.restored === 1 ? '' : 's'}.`
+    : 'Nothing to put back.';
 });
 
 $('opts').addEventListener('click', () => chrome.runtime.openOptionsPage());

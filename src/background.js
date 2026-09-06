@@ -72,7 +72,7 @@ async function fill(tabId) {
         const applied = await chrome.scripting.executeScript({
           target: { tabId, allFrames: true },
           args: [answers],
-          func: a => (window.__jobAutofillApply ? window.__jobAutofillApply(a).filled : 0)
+          func: async a => (window.__jobAutofillApply ? (await window.__jobAutofillApply(a)).filled : 0)
         });
         agg.llmFilled = applied.reduce((n, f) => n + (f.result || 0), 0);
       }
@@ -83,7 +83,11 @@ async function fill(tabId) {
   }
 
   const answeredIds = new Set(answers.map(a => a.id));
-  const unresolvedIds = agg.open.filter(f => !f.current && !answeredIds.has(f.id)).map(f => f.id);
+  // badgeable is decided in the page: only fields sitting in a form we actually
+  // filled, and never the site's own search or newsletter boxes.
+  const unresolvedIds = agg.open
+    .filter(f => f.badgeable && !f.current && !answeredIds.has(f.id))
+    .map(f => f.id);
   const confirmable = answers
     .filter(a => a.sourceKey)
     .map(a => ({ id: a.id, profileKey: a.sourceKey, label: FIELD_LABELS[a.sourceKey] || a.sourceKey }));

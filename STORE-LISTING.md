@@ -88,7 +88,7 @@ Submit forms. Fill passwords or payment fields. Tick checkboxes. Track your brow
 **Four screenshots worth capturing**, at 1280×800:
 
 1. The options page, profile filled in with realistic-but-fake details — *never your real ones, these are public forever*
-2. A real application form mid-fill, with the green and amber outlines visible
+2. A real application form mid-fill, with the violet and amber outlines visible
 3. The popup showing a successful result (`12 fields filled · on Acme`)
 4. The "Your own answers" section with two or three example rules
 

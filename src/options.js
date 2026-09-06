@@ -17,14 +17,14 @@ function renderLearnedRules() {
   learnedRules.forEach((r, i) => {
     if (!r) return;
     const row = document.createElement('div');
-    row.className = 'learned-row';
+    row.className = 'learned';
     const valueBit = r.profileKey
-      ? `<span class="pill">linked to ${FIELD_LABELS[r.profileKey] || r.profileKey}</span>`
-      : `<span class="pill" style="border-color:var(--line);color:var(--muted)">${(r.value || '').slice(0, 40)}</span>`;
+      ? `<span class="pill">your ${FIELD_LABELS[r.profileKey] || r.profileKey}</span>`
+      : `<span class="pill literal">${(r.value || '').slice(0, 40)}</span>`;
     row.innerHTML = `
-      <span class="q">${(r.match || '').slice(0, 70)}</span>
+      <span class="q" title="${(r.match || '').replace(/"/g, '&quot;')}">${(r.match || '').slice(0, 70)}</span>
       ${valueBit}
-      <span class="site">${r.site || ''} <button class="del" title="remove">✕</button></span>`;
+      <span class="site">${r.site || ''} <button class="del" title="Forget this">✕</button></span>`;
     row.querySelector('.del').onclick = () => {
       learnedRules[i] = null;
       row.remove();
@@ -34,11 +34,26 @@ function renderLearnedRules() {
   });
 }
 
+// Purely UI copy, so it lives here rather than in the shared schema.
+const SECTION_NOTES = {
+  'Basics': 'Your name and how a recruiter reaches you.',
+  'Links': 'The profiles a reviewer will actually open.',
+  'Location': 'Used for address fields and eligibility questions.',
+  'Work': 'Your current role, the money questions, and the yes/no ones every form asks.',
+  'Education': 'Degree, school and dates.',
+  'Writing': 'The long answers. The model may only quote from what you write here.',
+  'Voluntary disclosures': 'Only used when a form asks. Any of it can stay blank.'
+};
+
 function buildForm() {
   const host = $('form');
   for (const [title, fields] of SECTIONS) {
     const sec = document.createElement('section');
-    sec.innerHTML = `<h2>${title}</h2>`;
+    const margin = document.createElement('div');
+    margin.className = 'margin';
+    margin.innerHTML = `<h2>${title}</h2><p>${SECTION_NOTES[title] || ''}</p>`;
+    const body = document.createElement('div');
+    body.className = 'body';
     const grid = document.createElement('div');
     grid.className = 'row';
     for (const [key, label, kind] of fields) {
@@ -58,18 +73,19 @@ function buildForm() {
       grid.appendChild(wrap);
       els[key] = () => $(id);
     }
-    sec.appendChild(grid);
+    body.appendChild(grid);
+    sec.append(margin, body);
     host.appendChild(sec);
   }
 }
 
 function ruleRow(rule = { match: '', value: '' }) {
   const div = document.createElement('div');
-  div.className = 'rule';
+  div.className = 'rule-row';
   div.innerHTML = `
-    <input type="text" class="m" placeholder="when the question says…">
-    <textarea class="v" rows="2" placeholder="answer with…"></textarea>
-    <button class="del" title="remove">✕</button>`;
+    <input type="text" class="m" placeholder="when the question says…" aria-label="Words in the question">
+    <textarea class="v" rows="2" placeholder="answer with…" aria-label="What to answer"></textarea>
+    <button class="del" title="Remove this answer">✕</button>`;
   div.querySelector('.m').value = rule.match || '';
   div.querySelector('.v').value = rule.value || '';
   div.querySelector('.del').onclick = () => div.remove();
@@ -101,6 +117,7 @@ async function load() {
   }
 
   $('resumeName').textContent = seeded.resumeName || 'none saved';
+  $('resumeName').classList.toggle('none', !seeded.resumeName);
   window.__resume = { name: seeded.resumeName || '', data: seeded.resumeData || '' };
 
   const handRules = (seeded.customRules || []).filter(r => !r.learned);
@@ -136,7 +153,7 @@ async function save() {
     const v = els[key]().value.trim();
     if (v) profile[key] = v;
   }
-  const handTyped = [...document.querySelectorAll('.rule')]
+  const handTyped = [...document.querySelectorAll('.rule-row')]
     .map(r => ({ match: r.querySelector('.m').value.trim(), value: r.querySelector('.v').value.trim() }))
     .filter(r => r.match && r.value);
   profile.customRules = [...handTyped, ...learnedRules.filter(Boolean)];
@@ -164,7 +181,7 @@ $('resume').addEventListener('change', e => {
   const file = e.target.files?.[0];
   if (!file) return;
   if (file.size > 4 * 1024 * 1024) {
-    alert('That file is over 4 MB. Chrome storage will reject it — please attach a smaller PDF.');
+    alert('That file is over 4 MB, which Chrome storage will reject. Attach a smaller PDF.');
     e.target.value = '';
     return;
   }
@@ -172,6 +189,7 @@ $('resume').addEventListener('change', e => {
   fr.onload = () => {
     window.__resume = { name: file.name, data: fr.result };
     $('resumeName').textContent = file.name;
+    $('resumeName').classList.remove('none');
     syncExtractGate();
     if (!$('extractBtn').disabled) runExtraction();
   };
@@ -210,7 +228,7 @@ $('importFile').addEventListener('change', e => {
       renderLearnedRules();
       save();
     } catch {
-      alert('That file is not valid profile JSON.');
+      alert('That file is not a Job Autofill record.');
     }
   };
   fr.readAsText(file);
@@ -219,7 +237,7 @@ $('importFile').addEventListener('change', e => {
 function extractGateHint() {
   if (!window.__resume?.data) return 'Attach a resume above first.';
   if (!/\.pdf$/i.test(window.__resume.name || '')) return 'Extraction only reads PDF resumes — this one is not a PDF.';
-  if (!$('apiKey').value.trim()) return 'Add an API key below first.';
+  if (!$('apiKey').value.trim()) return 'Add an API key under Model step first.';
   return `Sends your resume's text (not the file) to ${PROVIDERS[$('provider').value]?.label || 'your provider'} to read into the fields below.`;
 }
 
@@ -247,23 +265,23 @@ async function runExtraction() {
     if (res?.error) throw new Error(res.error);
     proposed = Object.entries(res.fields || {}).filter(([key]) => !els[key]?.().value.trim());
     if (!proposed.length) {
-      $('extractStatus').textContent = 'Nothing new to fill — every field it found is already filled in.';
+      $('extractStatus').textContent = 'Nothing new — every field it found already has an answer.';
       return;
     }
-    $('extractStatus').textContent = `Found ${proposed.length} field${proposed.length === 1 ? '' : 's'}. Review before applying:`;
+    $('extractStatus').textContent = `Found ${proposed.length} field${proposed.length === 1 ? '' : 's'}. Check them before they go in:`;
     const host = $('extractReview');
     proposed.forEach(([key, value]) => {
       const row = document.createElement('div');
-      row.className = 'extract-row';
+      row.className = 'proposed';
       row.innerHTML = `
-        <input type="checkbox" checked data-key="${key}">
+        <input type="checkbox" checked data-key="${key}" aria-label="Use ${FIELD_LABELS[key] || key}">
         <span class="k">${FIELD_LABELS[key] || key}</span>
-        <span class="v">${value.slice(0, 140).replace(/</g, '&lt;')}</span>`;
+        <span class="v" title="${value.replace(/"/g, '&quot;')}">${value.slice(0, 140).replace(/</g, '&lt;')}</span>`;
       host.appendChild(row);
     });
     const applyBar = document.createElement('div');
     applyBar.style.cssText = 'display:flex;gap:8px;margin-top:8px';
-    applyBar.innerHTML = `<button class="primary" id="applyExtract">Apply checked fields</button><button id="cancelExtract">Cancel</button>`;
+    applyBar.innerHTML = `<button class="primary" id="applyExtract">Use the checked ones</button><button id="cancelExtract">Discard</button>`;
     host.appendChild(applyBar);
     $('applyExtract').onclick = () => {
       host.querySelectorAll('input[type=checkbox]:checked').forEach(cb => {
@@ -271,12 +289,12 @@ async function runExtraction() {
         const value = proposed.find(([k]) => k === key)?.[1];
         if (els[key] && value !== undefined) els[key]().value = value;
       });
-      $('extractStatus').textContent = 'Applied — press Save profile to keep it.';
+      $('extractStatus').textContent = 'Copied in. Press Save record to keep it.';
       host.innerHTML = '';
     };
     $('cancelExtract').onclick = () => { host.innerHTML = ''; $('extractStatus').textContent = ''; };
   } catch (e) {
-    $('extractStatus').textContent = 'Could not extract: ' + e.message;
+    $('extractStatus').textContent = 'Could not read it: ' + e.message;
   } finally {
     syncExtractGate();
   }
