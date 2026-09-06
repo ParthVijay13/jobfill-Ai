@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Job Autofill",
   "version": "1.0.0",
-  "description": "Fills job application forms from your saved profile. One click or Alt+Shift+F. Never submits anything for you.",
+  "description": "Fills job application forms from your saved record. One click or a keyboard shortcut. Never submits anything for you.",
   "permissions": [
     "storage",
     "activeTab",
@@ -25,7 +25,8 @@
   "commands": {
     "fill-form": {
       "suggested_key": {
-        "default": "Alt+Shift+F"
+        "default": "Alt+Shift+F",
+        "mac": "Command+Shift+F"
       },
       "description": "Fill this application form"
     }

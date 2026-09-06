@@ -19,6 +19,7 @@ export const SECTIONS = [
   ]],
   ['Work', [
     ['currentCompany', 'Current company'], ['currentTitle', 'Current title'],
+    ['skills', 'Skills, comma separated'],
     ['totalExperience', 'Years of experience'], ['noticePeriod', 'Notice period'],
     ['currentCtc', 'Current CTC'], ['expectedCtc', 'Expected CTC'],
     ['startDate', 'Earliest start date'], ['relocate', 'Willing to relocate', 'yesno'],

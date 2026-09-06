@@ -44,6 +44,7 @@
     { k: 'city', re: /\b(current location|where are you (based|located)|location)\b/ },
     { k: 'currentCompany', re: /\b(current (company|employer)|present (company|employer)|company name|employer|organisation|organization)\b/, avoid: /\b(why|about us|know about|target)\b/ },
     { k: 'currentTitle', re: /\b(current (title|role|designation|position)|job title|designation|your title)\b/, avoid: /\b(desired|applying|interested in)\b/ },
+    { k: 'skills', re: /\b(skills?|tech(nical)? stack|technologies|competenc|proficien|programming languages)\b/ },
     { k: 'totalExperience', re: /\b(years? of (relevant )?experience|total experience|overall experience|experience \(years\)|yoe)\b/ },
     { k: 'noticePeriod', re: /\b(notice period|last working day|how soon can you join|joining time|serving notice)\b/ },
     { k: 'currentCtc', re: /\b(current (ctc|salary|compensation|package)|present salary)\b/ },
@@ -190,6 +191,45 @@
     return norm(parts.join(' '));
   }
 
+  // ---- dates -----------------------------------------------------------------
+
+  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const DATE_INPUTS = { date: 'YYYY-MM-DD', month: 'YYYY-MM', week: 'YYYY-Www', time: 'HH:MM', 'datetime-local': 'YYYY-MM-DDTHH:MM' };
+
+  const pad = n => String(n).padStart(2, '0');
+  const plausible = (y, m, d) => y >= 1900 && y <= 2200 && m >= 1 && m <= 12 && d >= 1 && d <= 31;
+
+  // Returns {y, m, d} or null. Deliberately narrow: a date input rejects anything
+  // it does not understand outright, so a wrong guess reads as "nothing happened".
+  function parseDate(value) {
+    const v = String(value).trim();
+
+    let m = v.match(/^(\d{4})[-\/.](\d{1,2})(?:[-\/.](\d{1,2}))?$/);
+    if (m) {
+      const [y, mo, d] = [+m[1], +m[2], m[3] ? +m[3] : 1];
+      return plausible(y, mo, d) ? { y, m: mo, d } : null;
+    }
+
+    // "15 March 1998" / "March 15, 1998" / "Mar 1998"
+    m = v.match(/^(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?([a-z]{3,})\.?,?\s+(?:(\d{1,2}),?\s+)?(\d{4})$/i);
+    if (m) {
+      const mo = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1;
+      const d = m[1] ? +m[1] : (m[3] ? +m[3] : 1);
+      const y = +m[4];
+      return mo && plausible(y, mo, d) ? { y, m: mo, d } : null;
+    }
+
+    m = v.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/);
+    if (m) {
+      const [a, b, y] = [+m[1], +m[2], +m[3]];
+      // 15/03 can only be day-first; 03/15 can only be month-first. When either
+      // could be the month, take day-first — the convention outside the US.
+      const [d, mo] = a > 12 ? [a, b] : b > 12 ? [b, a] : [a, b];
+      return plausible(y, mo, d) ? { y, m: mo, d } : null;
+    }
+    return null;
+  }
+
   const URLISH = /^(https?:\/\/|www\.|[a-z0-9-]+\.[a-z]{2,}([\/?#]|$))/i;
 
   // A last line of defence against a confident mismatch: whatever the label said,
@@ -197,7 +237,9 @@
   function fitsField(el, value) {
     const v = String(value).trim();
     if (!v) return true;
-    switch ((el.type || '').toLowerCase()) {
+    const type = (el.type || '').toLowerCase();
+    if (type in DATE_INPUTS) return writeableDate(v, type) !== null;
+    switch (type) {
       case 'url': return URLISH.test(v);
       case 'email': return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
       case 'tel': return /\d/.test(v);
@@ -249,6 +291,31 @@
   function resolveCustomRule(rule, profile, vars) {
     if (rule.profileKey) return resolve(rule.profileKey, profile, vars);
     return (rule.value || '').replace(/\{\{\s*company\s*\}\}/gi, vars.company).replace(/\{\{\s*role\s*\}\}/gi, vars.role);
+  }
+
+  // The value this particular control will actually keep, or null if it would
+  // reject it. A date input silently blanks anything that is not its own format.
+  function writeableDate(value, type) {
+    const v = String(value).trim();
+    if (type === 'time') return /^\d{1,2}:\d{2}$/.test(v) ? v : null;
+    if (type === 'week') return /^\d{4}-W\d{2}$/i.test(v) ? v.toUpperCase() : null;
+    if (type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    if (type === 'month' && /^\d{4}-\d{2}$/.test(v)) return v;
+    if (type === 'datetime-local' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return v;
+    const t = parseDate(v);
+    if (!t) return null;
+    const day = `${t.y}-${pad(t.m)}-${pad(t.d)}`;
+    if (type === 'date') return day;
+    if (type === 'month') return `${t.y}-${pad(t.m)}`;
+    if (type === 'datetime-local') return `${day}T00:00`;
+    return null;
+  }
+
+  function valueFor(el, want) {
+    const type = (el.type || '').toLowerCase();
+    if (type in DATE_INPUTS) return writeableDate(want, type);
+    if (type === 'number') return (String(want).match(/[\d.]+/) || [''])[0];
+    return String(want);
   }
 
   const setter = (el, value) => {
@@ -378,7 +445,19 @@
   function fillSelect(el, want) {
     const opts = [...el.options].filter((o, i) => !isPlaceholderOption(o, i));
     if (!opts.length) return false;
-    const best = pickBest(opts.map(o => ({ text: o.text, value: o.value, node: o })), want);
+    const candidates = opts.map(o => ({ text: o.text, value: o.value, node: o }));
+
+    if (el.multiple) {
+      let n = 0;
+      for (const item of splitItems(want)) {
+        const hit = pickBest(candidates, item);
+        if (hit && !hit.node.selected) { hit.node.selected = true; n++; }
+      }
+      if (n) fire(el);
+      return n > 0;
+    }
+
+    const best = pickBest(candidates, want);
     if (!best) return false;
     selectValue(el, best.node);
     return true;
@@ -452,7 +531,85 @@
     if (!best) return give_up();
 
     mouseSequence(best.node);
+    el.blur?.();
     return true;
+  }
+
+  // ---- tag / multi-value fields ---------------------------------------------
+
+  const TAGGISH = /\b(type to add|add (a |your |more )?(skills?|tags?)|press enter|comma separated|separate(d)? (them )?(with|by)|multi ?select)\b/;
+
+  const isTagField = (el, ctx, key) =>
+    !!el.multiple ||
+    el.getAttribute('aria-multiselectable') === 'true' ||
+    (isCombobox(el) && key === 'skills') ||
+    TAGGISH.test(ctx);
+
+  const splitItems = v => String(v).split(/[,;\n]/).map(x => x.trim()).filter(Boolean).slice(0, 12);
+
+  function pressKey(el, key) {
+    const legacy = key === 'Enter' ? 13 : 0;
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      const ev = new KeyboardEvent(type, { bubbles: true, cancelable: true, key, code: key });
+      // Plenty of tag widgets still read the deprecated numeric properties.
+      try {
+        Object.defineProperty(ev, 'keyCode', { get: () => legacy });
+        Object.defineProperty(ev, 'which', { get: () => legacy });
+      } catch { /* some engines lock these down; key alone is usually enough */ }
+      el.dispatchEvent(ev);
+    }
+  }
+
+  // Committing a tag means pressing Enter, and Enter in a form means submit. This
+  // extension's one hard promise is that it never submits anything, so the form is
+  // held shut for as long as we are typing into it.
+  async function withSubmitGuard(el, fn) {
+    const form = el.form || el.closest('form');
+    if (!form) return fn();
+    const block = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+    form.addEventListener('submit', block, true);
+    try {
+      return await fn();
+    } finally {
+      setTimeout(() => form.removeEventListener('submit', block, true), 400);
+    }
+  }
+
+  function listOptions(list) {
+    return [...list.querySelectorAll('[role="option"]')]
+      .filter(o => o.getAttribute('aria-disabled') !== 'true')
+      .map(o => ({ text: tidy(o.innerText ?? o.textContent), value: o.getAttribute('data-value') || '', node: o }));
+  }
+
+  // Adds items one at a time, the way a person would. A widget that swallows the
+  // typed text has accepted it; one that leaves it sitting there has not, and we
+  // stop rather than hammering Enter at a field that is not a tag input at all.
+  async function fillTags(el, want) {
+    const items = splitItems(want);
+    if (!items.length) return false;
+    let added = 0;
+
+    for (const item of items) {
+      el.focus?.();
+      setter(el, item);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+
+      const list = await waitFor(() => listboxFor(el), 350);
+      const best = list && pickBest(listOptions(list), item);
+      if (best) mouseSequence(best.node);
+      else pressKey(el, 'Enter');
+
+      await wait(50);
+      if (el.value.trim() === item) {
+        setter(el, '');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        break;
+      }
+      added++;
+    }
+    // Leave the widget shut and unfocused, the way you would have found it.
+    el.blur?.();
+    return added > 0;
   }
 
   async function fillFile(el, profile) {
@@ -542,6 +699,7 @@
     history.length = 0;
 
     const formOf = el => el.form || el.closest('form') || document.body;
+    const recognised = new Map();
 
     for (const el of fields) {
       const type = (el.type || '').toLowerCase();
@@ -560,6 +718,8 @@
       const ctx = contextFor(el);
 
       if (type === 'file') {
+        // A resume the page already holds is an answer; a second copy is not better.
+        if (el.files?.length && !overwrite) { diag.alreadyFilled++; continue; }
         const attached = await fillFile(el, profile).catch(() => false);
         if (attached) {
           filled.push({ key: 'resume' });
@@ -593,6 +753,12 @@
         continue;
       }
 
+      if (!key.startsWith('__custom:')) {
+        const owner = formOf(el);
+        if (!recognised.has(owner)) recognised.set(owner, new Set());
+        recognised.get(owner).add(key);
+      }
+
       let want;
       if (key.startsWith('__custom:')) {
         const m = key.slice(9);
@@ -602,14 +768,17 @@
         want = resolve(key, profile, vars);
       }
       if (want === undefined || want === null || want === '') {
-        // A blank name field is a gap in your record. A blank cover letter is a
-        // question, and the model can answer it from what the record does hold.
-        if (!key.startsWith('__custom:') && (el.tagName === 'TEXTAREA' || WRITING_KEYS.has(key))) {
-          open.push({ ...describe(el, ++handle), wants: key });
-          continue;
+        if (!key.startsWith('__custom:')) {
+          // A blank cover letter is a question the model can answer from the rest
+          // of the record. A blank salary is one only you can answer — so ask.
+          if (el.tagName === 'TEXTAREA' || WRITING_KEYS.has(key)) {
+            open.push({ ...describe(el, ++handle), wants: key });
+            continue;
+          }
+          diag.matchedButEmpty++;
+          diag.emptyKeys.push(key);
+          open.push({ ...describe(el, ++handle), wants: key, askOnly: true });
         }
-        diag.matchedButEmpty++;
-        if (!key.startsWith('__custom:')) diag.emptyKeys.push(key);
         continue;
       }
 
@@ -628,16 +797,22 @@
         } else if (type === 'radio') {
           remember(el);
           ok = fillRadioGroup(el, want);
+        } else if (isTagField(el, ctx, key)) {
+          remember(el);
+          ok = await withSubmitGuard(el, () => fillTags(el, want));
+          if (!ok) {
+            // Not a tag widget after all — a plain box wanting one comma-separated list.
+            const v = valueFor(el, want);
+            if (v !== null) { setter(el, v); fire(el); ok = el.value !== ''; }
+          }
         } else if (isCombobox(el)) {
           remember(el);
           ok = await fillCombobox(el, want);
         } else {
           remember(el);
-          let v = want;
-          if (type === 'number') v = (String(want).match(/[\d.]+/) || [''])[0];
-          setter(el, String(v));
-          fire(el);
-          ok = el.value !== '' || String(v) === '';
+          const v = valueFor(el, want);
+          if (v === null) ok = false;
+          else { setter(el, v); fire(el); ok = el.value !== '' || v === ''; }
         }
       } catch { ok = false; }
 
@@ -656,11 +831,21 @@
       }
     }
 
-    // A teach marker only makes sense beside the form we just worked on. If nothing
-    // filled anywhere, the page is a listing or a closed modal, not an application.
-    let budget = 12;
+    // A teach marker belongs beside a form we actually worked on. Either we filled
+    // something in it, or it asked us for enough different things to be an
+    // application rather than a listing page's row of filters.
+    const verdicts = new Map();
+    const worthMarking = form => {
+      if (verdicts.has(form)) return verdicts.get(form);
+      const controls = (form === document.body ? document : form).querySelectorAll(CONTROLS).length;
+      const v = filledForms.has(form) || ((recognised.get(form)?.size || 0) >= 2 && controls >= 3);
+      verdicts.set(form, v);
+      return v;
+    };
+
+    let budget = 24;
     for (const f of open) {
-      f.badgeable = !f.current && filledForms.has(f.form) && budget > 0;
+      f.badgeable = !f.current && worthMarking(f.form) && budget > 0;
       if (f.badgeable) budget--;
       delete f.form;
     }
@@ -697,6 +882,7 @@
       d.options = radioGroup(el).map(r => ownLabelText(r).slice(0, 60));
     }
     if (el.maxLength > 0) d.maxLength = el.maxLength;
+    if (kind in DATE_INPUTS) d.format = DATE_INPUTS[kind];
     return d;
   }
 
@@ -711,7 +897,11 @@
         if (el.tagName === 'SELECT') ok = fillSelect(el, a.value);
         else if ((el.type || '').toLowerCase() === 'radio') ok = fillRadioGroup(el, a.value);
         else if (isCombobox(el)) ok = await fillCombobox(el, a.value);
-        else { setter(el, String(a.value)); fire(el); ok = true; }
+        else {
+          const v = valueFor(el, a.value);
+          if (v === null) ok = false;
+          else { setter(el, v); fire(el); ok = el.value !== '' || v === ''; }
+        }
       } catch { ok = false; }
       if (ok) { n++; mark(el, 'model'); } else history.pop();
     }
@@ -926,6 +1116,7 @@
       .marker[hidden] { display: none; }
       .pop { position: absolute; pointer-events: auto; width: 262px; padding: 12px 13px 13px; }
       .pop .q { font-size: 12px; color: #A7ABCB; margin: 0 0 9px; line-height: 1.4; }
+      .pop .foot { font-size: 11.5px; color: #7E83AA; margin: 9px 0 0; line-height: 1.4; }
       .pop input {
         width: 100%; padding: 7px 9px; margin-bottom: 9px; border-radius: 7px;
         border: 1px solid #343961; background: #0F1122; color: #E7E8F2;
@@ -969,6 +1160,10 @@
     return chrome.runtime.sendMessage({ type: 'LEARN_RULE', ...rule, site: location.hostname }).catch(() => {});
   }
 
+  function sendSaveField(key, value) {
+    return chrome.runtime.sendMessage({ type: 'SAVE_PROFILE_FIELD', key, value }).catch(() => {});
+  }
+
   function openPopover(sh, badge, html, wire) {
     sh.querySelectorAll('.pop').forEach(p => p.remove());
     badges.forEach(b => { b.pop = null; });
@@ -983,13 +1178,19 @@
   }
 
   function teachPopover(sh, badge, profile) {
+    // Two different promises. A field the rules already understand goes straight
+    // into your record, so every form after this one knows it. A question only
+    // this site asks is kept as an answer for this site.
+    const toRecord = !!badge.wants;
     openPopover(sh, badge, `
       <p class="q">${esc(badge.label)}</p>
       <input type="text" placeholder="What should go here?" aria-label="Answer for this field">
       <div class="row">
         <button class="act once">Just this once</button>
-        <button class="act pri remember">Fill and remember</button>
-      </div>`, (pop, close) => {
+        <button class="act pri remember">${toRecord ? 'Save to your record' : 'Fill and remember'}</button>
+      </div>
+      ${toRecord && badge.wantsLabel ? `<p class="foot">Kept as your ${esc(badge.wantsLabel)}, for every form after this.</p>` : ''}`,
+    (pop, close) => {
       const input = pop.querySelector('input');
       input.focus();
       const write = v => { setter(badge.el, v); fire(badge.el); mark(badge.el, 'ok'); };
@@ -998,8 +1199,12 @@
         if (!v) return input.focus();
         write(v);
         if (keep) {
-          const linked = findProfileKeyForValue(v, profile);
-          sendLearn(linked ? { match: badge.match, profileKey: linked } : { match: badge.match, value: v });
+          if (toRecord) {
+            sendSaveField(badge.wants, v);
+          } else {
+            const linked = findProfileKeyForValue(v, profile);
+            sendLearn(linked ? { match: badge.match, profileKey: linked } : { match: badge.match, value: v });
+          }
           badge.node.remove();
           badges = badges.filter(b => b !== badge);
           if (slipState) showSlip({ markers: badges.length });
@@ -1047,8 +1252,10 @@
   function annotate(profile, unresolved, confirmable) {
     clearBadges();
     const live = id => document.querySelector(`[data-jaf-id="${CSS.escape(String(id))}"]`);
+    // Entries may be bare ids or {id, wants, wantsLabel}, depending on whether the
+    // matcher knew which record entry the field was after.
     const wanted = [
-      ...unresolved.map(id => ({ el: live(id), kind: 'teach' })),
+      ...unresolved.map(u => (typeof u === 'object' ? { el: live(u.id), kind: 'teach', ...u } : { el: live(u), kind: 'teach' })),
       ...confirmable.map(c => ({ el: live(c.id), kind: 'confirm', ...c }))
     ].filter(x => x.el && isVisible(x.el));
     if (!wanted.length) return { markers: 0 };
@@ -1056,8 +1263,13 @@
     const sh = badgeLayer();
     for (const w of wanted) {
       const label = ownLabelText(w.el);
-      if (w.kind === 'confirm') addBadge(sh, w.el, 'confirm', label, b => confirmPopover(sh, b, w.label, w.profileKey));
-      else addBadge(sh, w.el, 'teach', label, b => teachPopover(sh, b, profile));
+      if (w.kind === 'confirm') {
+        addBadge(sh, w.el, 'confirm', label, b => confirmPopover(sh, b, w.label, w.profileKey));
+      } else {
+        const badge = addBadge(sh, w.el, 'teach', label, b => teachPopover(sh, b, profile));
+        badge.wants = w.wants || '';
+        badge.wantsLabel = w.wantsLabel || '';
+      }
     }
     syncBadges();
     if (slipState) showSlip({ markers: badges.length });

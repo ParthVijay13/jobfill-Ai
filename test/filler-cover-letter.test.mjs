@@ -39,13 +39,14 @@ test('offers a marker on an empty cover letter so it is never silently blank', a
   assert.equal(field.badgeable, true);
 });
 
-test('does not send a short empty field like notice period to the model', async () => {
+test('asks you for a short empty field rather than letting the model invent it', async () => {
   const w = makePage(`<form>
     <label for="n">Full Name</label><input id="n" name="n">
     <label for="np">Notice period</label><input id="np" name="np">
   </form>`);
   const r = await w.__jobAutofillRun(RESUME_ONLY, {});
-  assert.equal([...r.open].find(f => f.wants === 'noticePeriod'), undefined);
+  const field = [...r.open].find(f => f.wants === 'noticePeriod');
+  assert.equal(field.askOnly, true, 'it is offered to you, never to the model');
   assert.equal(r.matchedButEmpty, 1, 'a plain gap in the record is still reported as one');
 });
 

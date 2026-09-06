@@ -1,3 +1,5 @@
+import { shortcutKeys } from './shortcut.js';
+
 const $ = id => document.getElementById(id);
 const esc = s => (s || '').toString().replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
 
@@ -7,6 +9,28 @@ const clear = () => {
   $('status').innerHTML = '';
   $('meta').textContent = '';
 };
+
+const isMac = /mac/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+
+// Show the shortcut Chrome actually has bound, not the one the manifest asked for:
+// they differ whenever it clashed with another extension, or the user rebound it.
+(async () => {
+  let bound = '';
+  try {
+    bound = (await chrome.commands.getAll()).find(c => c.name === 'fill-form')?.shortcut || '';
+  } catch { /* older Chrome without commands.getAll */ }
+
+  const keys = shortcutKeys(bound, isMac);
+  if (keys.length) {
+    $('keys').innerHTML = 'or press ' + keys.map(k => `<kbd>${esc(k)}</kbd>`).join('');
+    return;
+  }
+  $('keys').innerHTML = 'No shortcut is set. <a href="#" id="setkeys">Pick one</a>';
+  $('setkeys').addEventListener('click', e => {
+    e.preventDefault();
+    chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  });
+})();
 
 (async () => {
   const { profile = {} } = await chrome.storage.local.get('profile');

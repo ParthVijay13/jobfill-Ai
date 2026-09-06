@@ -19,6 +19,8 @@
     font: 11px/1 var(--mono); background: var(--paper); border: 1px solid var(--rule);
     border-radius: 4px; padding: 2px 5px; color: var(--muted);
   }
+  kbd + kbd { margin-left: 3px; }
+  .keys a { color: var(--carbon); }
 
   /* The tally is the honest core of this thing: what moved, what a model wrote,
      what is still yours to answer. Numerals align on a single violet rule. */
@@ -59,7 +61,7 @@
 
 <div class="act">
   <button class="primary" id="fill">Fill this form</button>
-  <p class="keys">or press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>F</kbd></p>
+  <p class="keys" id="keys"></p>
 </div>
 
 <div class="tally" id="tally" hidden></div>
@@ -72,4 +74,4 @@
   <button id="opts">Edit your record</button>
 </div>
 
-<script src="popup.js"></script>
+<script type="module" src="popup.js"></script>

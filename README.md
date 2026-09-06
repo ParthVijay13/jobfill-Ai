@@ -17,18 +17,33 @@ It never submits anything.
 
 ## Use
 
-On any application form: click the extension → **Fill this form**, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.
+On any application form: click the extension → **Fill this form**, or press the keyboard shortcut —
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd> on macOS, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> on Windows and Linux.
+The popup always shows the shortcut Chrome actually has bound, and links you to `chrome://extensions/shortcuts`
+if another extension got there first.
 
 - Violet outline — filled from your record by a rule
 - Amber outline — written by the model, **read it before submitting**
 - Dashed grey — recognised the question but could not answer it; left for you
-- Violet **+** marker — an unrecognised field in the form it just filled. Click it to answer
-  once or to teach it for good. <kbd>Esc</kbd> clears every marker.
+- Violet **+** marker — a field it could not answer. Click it to answer once, or to keep the answer:
+  a field the rules already understand (notice period, expected CTC, LinkedIn) is saved straight into
+  your record for every future form; a question only this site asks is saved as an answer for this
+  site. <kbd>Esc</kbd> clears every marker.
 - **Undo the fill** in the popup or the slip restores everything it touched
 
 If a form asks for a cover letter and you have not written one into your record, the model step
 drafts it from what your record actually holds and leaves `[square-bracket placeholders]` for the
 company-specific lines, so you swap those per application instead of rewriting the letter.
+
+It also handles the fields that are not plain text boxes:
+
+- **Dates** — write your date of birth however you like (`15/03/1998`, `15 March 1998`, `1998-03-15`)
+  and it is converted to whatever a `date`, `month` or `datetime-local` input demands. A date it
+  cannot parse is left alone rather than silently blanked.
+- **Skills and tag inputs** — "Type to Add Skills" style widgets get each skill added one at a time,
+  through the widget's own dropdown or its Enter key. Multi-select lists get every match ticked.
+  While it types, the form is held shut, so a stray Enter can never submit your application.
+- **Resumes** — a file field that already holds a resume is left as it is; it never attaches a second copy.
 
 ## How matching works
 

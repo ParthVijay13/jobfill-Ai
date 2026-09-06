@@ -33,7 +33,7 @@ Fill job application forms from a profile you write once. One keystroke, every f
 ```
 Job Autofill fills job application forms from a profile you enter once — name, contact details, links, education, work history, salary expectations, and the voluntary EEO questions almost every application asks.
 
-Open an application, press Alt+Shift+F, read what it wrote, and submit it yourself.
+Open an application, press the shortcut (Cmd+Shift+F on a Mac, Alt+Shift+F elsewhere), read what it wrote, and submit it yourself.
 
 IT NEVER SUBMITS ANYTHING. Every field it touches is outlined so you can see exactly what changed, and one click undoes the lot. Consent checkboxes are deliberately left alone — those are always yours to tick.
 

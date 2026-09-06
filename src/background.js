@@ -65,9 +65,12 @@ async function fill(tabId) {
   agg.emptyKeys = [...new Set(agg.emptyKeys)];
 
   let answers = [];
-  if (settings.useLlm && settings.apiKey && agg.open.length) {
+  if (settings.useLlm && settings.apiKey && agg.open.some(f => !f.askOnly)) {
     try {
-      answers = await answerUnmatched(agg.open.slice(0, 30), profile, agg, settings);
+      // askOnly fields are ones only the candidate can answer — salary, notice,
+      // a start date. They get a marker, never a guess.
+      const forModel = agg.open.filter(f => !f.askOnly);
+      answers = forModel.length ? await answerUnmatched(forModel.slice(0, 30), profile, agg, settings) : [];
       if (answers?.length) {
         const applied = await chrome.scripting.executeScript({
           target: { tabId, allFrames: true },
@@ -91,15 +94,19 @@ async function fill(tabId) {
   agg.leftLabels = [...new Set(unanswered.map(f => f.label).filter(Boolean))].slice(0, 6);
   // badgeable is decided in the page: only fields sitting in a form we actually
   // filled, and never the site's own search or newsletter boxes.
-  const unresolvedIds = unanswered.filter(f => f.badgeable).map(f => f.id);
+  const unresolved = unanswered.filter(f => f.badgeable).map(f => ({
+    id: f.id,
+    wants: f.wants || '',
+    wantsLabel: f.wants ? (FIELD_LABELS[f.wants] || f.wants) : ''
+  }));
   const confirmable = answers
     .filter(a => a.sourceKey)
     .map(a => ({ id: a.id, profileKey: a.sourceKey, label: FIELD_LABELS[a.sourceKey] || a.sourceKey }));
 
-  if (unresolvedIds.length || confirmable.length) {
+  if (unresolved.length || confirmable.length) {
     await chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
-      args: [profile, unresolvedIds, confirmable],
+      args: [profile, unresolved, confirmable],
       func: (p, u, c) => (window.__jobAutofillAnnotate ? window.__jobAutofillAnnotate(p, u, c) : null)
     }).catch(() => {});
   }
@@ -124,6 +131,16 @@ async function learnRule({ match, value, profileKey, site }) {
   rules.push(rule);
   await chrome.storage.local.set({ profile: { ...profile, customRules: rules } });
   return { customRules: rules };
+}
+
+// A marker answered on a page writes straight into the record, so the next form
+// gets it for free. Only keys the record actually has are writable.
+async function saveProfileField(key, value) {
+  if (!key || !value) return { error: 'Nothing to save' };
+  if (!Object.prototype.hasOwnProperty.call(FIELD_LABELS, key)) return { error: 'Unknown field' };
+  const { profile } = await getAll();
+  await chrome.storage.local.set({ profile: { ...profile, [key]: value } });
+  return { saved: key };
 }
 
 async function extractResume(text, overrideSettings) {
@@ -164,6 +181,10 @@ chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
   }
   if (msg?.type === 'UNDO_TAB') {
     undo(msg.tabId).then(sendResponse).catch(() => sendResponse({ restored: 0 }));
+    return true;
+  }
+  if (msg?.type === 'SAVE_PROFILE_FIELD') {
+    saveProfileField(msg.key, msg.value).then(sendResponse).catch(e => sendResponse({ error: e.message }));
     return true;
   }
   if (msg?.type === 'LEARN_RULE') {

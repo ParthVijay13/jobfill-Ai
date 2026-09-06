@@ -33,7 +33,7 @@ cp manifest.json dist/pkg/
 cp icons/16.png icons/48.png icons/128.png dist/pkg/icons/
 cp src/background.js src/filler.js src/llm.js src/options.js src/popup.js \
    src/seed.js src/secrets.js src/options.html src/popup.html src/ui.css \
-   src/profile-schema.js src/pdf-extract.js dist/pkg/src/
+   src/profile-schema.js src/pdf-extract.js src/shortcut.js dist/pkg/src/
 cp src/vendor/pdfjs/pdf.min.mjs src/vendor/pdfjs/pdf.worker.min.mjs src/vendor/pdfjs/LICENSE dist/pkg/src/vendor/pdfjs/
 
 # The packaged-resume fallback cannot work for store installs (users can't add files

@@ -74,7 +74,7 @@ label {
 }
 
 input[type=text], input[type=email], input[type=tel], input[type=url],
-input[type=password], textarea, select {
+input[type=password], input[type=date], input[type=month], textarea, select {
   width: 100%;
   padding: 8px 10px;
   font: 13px/1.5 var(--mono);

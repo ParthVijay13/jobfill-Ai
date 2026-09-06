@@ -111,10 +111,10 @@ test('treats a header inside the application form as part of the form', async ()
   assert.deepEqual(badgeable(r).map(o => o.label), ['Which conference did we meet at?']);
 });
 
-test('never badges more than a dozen fields at once', async () => {
-  const rows = Array.from({ length: 20 }, (_, i) =>
+test('caps how many markers one page can put on screen', async () => {
+  const rows = Array.from({ length: 40 }, (_, i) =>
     `<label for="q${i}">Unrecognised question number ${i} about llamas</label><input id="q${i}" name="q${i}">`).join('');
   const w = makePage(`<form><label for="e">Email</label><input id="e" name="e">${rows}</form>`);
   const r = await w.__jobAutofillRun(PROFILE, {});
-  assert.equal(badgeable(r).length, 12);
+  assert.equal(badgeable(r).length, 24);
 });

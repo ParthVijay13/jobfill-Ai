@@ -88,7 +88,10 @@ Same options page, **Resume file** section. Pick your PDF (or .doc/.docx).
 ## 3. Filling an actual application
 
 1. Open the job's application form. If it's behind an **Apply** button, click that first and wait for the form to appear.
-2. Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>, or click the extension → **Fill this form**.
+2. Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd> (macOS) or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>
+   (Windows, Linux), or click the extension → **Fill this form**. The popup prints whichever shortcut
+   Chrome actually gave it — if another extension had already claimed it, the popup says so and links
+   you to `chrome://extensions/shortcuts` to pick your own.
 3. Read what it wrote.
 4. Tick the consent checkboxes yourself, fix anything wrong, and submit.
 
@@ -99,6 +102,7 @@ For a couple of seconds after a fill, every field it touched is outlined:
 | Outline | Meaning | What to do |
 |---|---|---|
 | **Solid violet** | Filled by a rule, straight from your record | Spot-check |
+| *(no outline)* | Left untouched — a value it could not honestly supply | Look for a violet **+** |
 | **Solid amber** | Written by the model | **Read every one of these before submitting** |
 | **Dashed grey** | Recognised the question but couldn't answer it — usually a dropdown with no honest option | Fill by hand |
 
@@ -123,10 +127,41 @@ silently left blank.
 
 ### The violet + markers
 
-Fields the matcher could not place get a small violet **+** beside them. Click one to type an answer
-for this form only, or to answer *and* remember it for every form after this. They only ever appear
-beside fields in a form it actually filled — never on a job listing, a site search box or a newsletter
-signup — and they follow their field as you scroll, disappearing when it does.
+Any field it could not answer gets a small violet **+** beside it. That covers both cases:
+
+- **A field the rules understand but your record is empty for** — notice period, expected CTC, your
+  LinkedIn. The popover offers **Save to your record**, and from then on every form gets it.
+- **A question only this site asks** — "Which conference did we meet at?". The popover offers
+  **Fill and remember**, saved as an answer for this site and listed under *Learned* on the record page.
+
+Either way **Just this once** fills the field and saves nothing.
+
+Markers only appear on a form it actually worked on — one it filled something in, or one that asked
+for enough different things to be an application rather than a page of job filters. They never appear
+on a site search box, a newsletter signup, or anything in the page header or footer. They follow their
+field as you scroll and vanish when it does. At most 24 at a time.
+
+### Dates
+
+Write dates in your record however you naturally would — `15/03/1998`, `15 March 1998`, `March 15, 1998`
+or `1998-03-15`. When a form uses a real date picker, the value is converted to the format that picker
+demands (`date`, `month` and `datetime-local` are all handled). Where the day and month are both
+plausible, day-first is assumed. Anything it cannot parse is left alone rather than written and
+silently blanked by the browser.
+
+### Skills and other tag fields
+
+Put your skills in the record as one comma-separated list. On a "Type to Add Skills" widget each one is
+added separately — picked from the widget's own dropdown where there is one, committed with Enter where
+there is not — and a multi-select list gets every match ticked. A plain text box just gets the whole list.
+
+Committing a tag means pressing Enter, and Enter inside a form normally submits it, so the form is held
+shut for as long as the extension is typing. It still never submits anything for you.
+
+### Resumes
+
+If the upload field already holds a file, it is left alone — no second copy is attached. Turn on
+**Replace answers that are already filled in** if you want it swapped for the one in your record.
 
 ### Reading the popup
 
@@ -145,7 +180,8 @@ After a fill, the popup tells you:
 **Undo the fill**, in the popup or on the slip. Be aware of what it can and cannot restore:
 
 - ✅ Restores text fields, textareas, dropdowns and radio buttons — whether a rule or the model filled them
-- ❌ Does **not** detach an uploaded resume
+- ❌ Does **not** detach an uploaded resume, or remove tags already added to a skills field
+- ❌ Never touches consent or agreement checkboxes, so there is nothing to undo — those stay yours
 
 If you need a truly clean slate, reload the page.
 
