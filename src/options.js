@@ -9,6 +9,24 @@ const $ = id => document.getElementById(id);
 const els = {};
 
 let learnedRules = [];
+let loaded = false;
+let saveTimer = null;
+let savePending = false;
+let saving = false;
+
+// Per-field hints, keyed by profile-schema key. UI copy, not schema.
+const FIELD_HINTS = {
+  phone: 'Include the country code, e.g. +91 98765 43210 — it also answers country-code dropdowns.',
+  dob: 'Any format — 15/03/1998, 15 March 1998 — it is converted per form.',
+  skills: 'Comma separated. Each one is added separately to tag-style pickers.',
+  totalExperience: 'A number, e.g. 3.5 — it is matched to brackets like “2–4 years”.',
+  noticePeriod: 'e.g. 30 days or Immediate — matched to dropdown brackets.',
+  degree: 'e.g. B.Tech — matched to “Bachelor\'s degree” style options.'
+};
+
+const HOSTLIKE = /^[a-z0-9-]+(\.[a-z0-9-]+)+/i;
+const esc = s => (s || '').toString().replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function renderLearnedRules() {
   const host = $('learnedRules');
@@ -18,17 +36,19 @@ function renderLearnedRules() {
     if (!r) return;
     const row = document.createElement('div');
     row.className = 'learned';
+    // Every one of these can arrive through Import JSON, so none is trusted markup.
     const valueBit = r.profileKey
-      ? `<span class="pill">your ${FIELD_LABELS[r.profileKey] || r.profileKey}</span>`
-      : `<span class="pill literal">${(r.value || '').slice(0, 40)}</span>`;
+      ? `<span class="pill">your ${esc(FIELD_LABELS[r.profileKey] || r.profileKey)}</span>`
+      : `<span class="pill literal">${esc((r.value || '').slice(0, 40))}</span>`;
     row.innerHTML = `
-      <span class="q" title="${(r.match || '').replace(/"/g, '&quot;')}">${(r.match || '').slice(0, 70)}</span>
+      <span class="q" title="${esc(r.match || '')}">${esc((r.match || '').slice(0, 70))}</span>
       ${valueBit}
-      <span class="site">${r.site || ''} <button class="del" title="Forget this">✕</button></span>`;
+      <span class="site">${esc(r.site || '')} <button class="del" title="Forget this">✕</button></span>`;
     row.querySelector('.del').onclick = () => {
       learnedRules[i] = null;
       row.remove();
       if (!learnedRules.some(Boolean)) $('learnedEmpty').style.display = '';
+      scheduleSave();
     };
     host.appendChild(row);
   });
@@ -69,14 +89,72 @@ function buildForm() {
       } else {
         control = `<input type="${kind || 'text'}" id="${id}">`;
       }
-      wrap.innerHTML = `<label for="${id}">${label}</label>${control}`;
+      const hint = FIELD_HINTS[key] ? `<p class="hint">${FIELD_HINTS[key]}</p>` : '';
+      const warn = key === 'email' ? `<p class="warn-inline" id="${id}_warn" hidden>That does not look like a complete email address.</p>` : '';
+      wrap.innerHTML = `<label for="${id}">${label}</label>${control}${hint}${warn}`;
       grid.appendChild(wrap);
       els[key] = () => $(id);
+
+      const control_ = wrap.querySelector('input, textarea, select');
+      if (kind === 'url') {
+        control_.addEventListener('blur', () => {
+          let v = control_.value.trim();
+          if (v && !/^[a-z][a-z0-9+.-]*:\/\//i.test(v) && HOSTLIKE.test(v)) v = 'https://' + v;
+          control_.value = v;
+        });
+      }
+      if (key === 'email') {
+        control_.addEventListener('input', () => syncEmailWarning());
+      }
     }
     body.appendChild(grid);
     sec.append(margin, body);
     host.appendChild(sec);
   }
+}
+
+function syncEmailWarning() {
+  const el = els.email?.();
+  const warn = $('f_email_warn');
+  if (!el || !warn) return;
+  const v = el.value.trim();
+  warn.hidden = !v || EMAIL_RE.test(v);
+}
+
+function updateCompleteness() {
+  const host = $('completeness');
+  if (!host) return;
+  const keys = Object.keys(els);
+  const m = keys.length;
+  let n = 0;
+  for (const key of keys) {
+    if (els[key]().value.trim()) n++;
+  }
+  const pct = m ? Math.round((n / m) * 100) : 0;
+
+  const fullName = els.fullName?.().value.trim();
+  const firstName = els.firstName?.().value.trim();
+  const lastName = els.lastName?.().value.trim();
+  const essentials = [
+    ['name', !!(fullName || (firstName && lastName))],
+    ['email', !!els.email?.().value.trim()],
+    ['phone', !!els.phone?.().value.trim()],
+    ['resume', !!window.__resume?.data]
+  ];
+
+  const missingLine = essentials.every(([, present]) => present)
+    ? 'Everything a form needs first is here.'
+    : 'Still missing:';
+  const chipsHtml = essentials.every(([, present]) => present)
+    ? ''
+    : `<div class="chips-row">${essentials
+        .map(([label, present]) => `<span class="chip${present ? ' ok' : ''}">${label}</span>`)
+        .join(' ')}</div>`;
+
+  host.innerHTML = `
+    <p class="hint" style="margin:0 0 8px">${n} of ${m} entries filled</p>
+    <div class="meter"><i style="width:${pct}%"></i></div>
+    <p class="hint" style="margin:8px 0 0">${missingLine}</p>${chipsHtml}`;
 }
 
 function ruleRow(rule = { match: '', value: '' }) {
@@ -87,8 +165,12 @@ function ruleRow(rule = { match: '', value: '' }) {
     <textarea class="v" rows="2" placeholder="answer with…" aria-label="What to answer"></textarea>
     <button class="del" title="Remove this answer">✕</button>`;
   div.querySelector('.m').value = rule.match || '';
-  div.querySelector('.v').value = rule.value || '';
-  div.querySelector('.del').onclick = () => div.remove();
+  const v = div.querySelector('.v');
+  v.value = rule.value || '';
+  const grow = () => { v.style.height = 'auto'; v.style.height = v.scrollHeight + 'px'; };
+  v.addEventListener('input', grow);
+  div.querySelector('.del').onclick = () => { div.remove(); scheduleSave(); };
+  queueMicrotask(grow);
   return div;
 }
 
@@ -145,9 +227,20 @@ async function load() {
   $('apiKey').value = key;
   syncProviderHints();
   syncExtractGate();
+  syncEmailWarning();
+  updateCompleteness();
+  loaded = true;
 }
 
 async function save() {
+  // A half-rendered form (load() still in flight) must never overwrite a
+  // full record with an empty one.
+  if (!loaded) return;
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  saving = true;
+  savePending = false;
+  setSavedIndicator('saving…');
+
   const profile = {};
   for (const key of Object.keys(els)) {
     const v = els[key]().value.trim();
@@ -173,8 +266,53 @@ async function save() {
   };
 
   await chrome.storage.local.set({ profile, settings });
+  saving = false;
+  setSavedIndicator('saved');
   $('saved').classList.add('on');
   setTimeout(() => $('saved').classList.remove('on'), 1600);
+}
+
+function setSavedIndicator(text) {
+  $('saved').textContent = text;
+  $('saved').classList.add('on');
+}
+
+function scheduleSave() {
+  updateCompleteness();
+  if (!loaded) return;
+  savePending = true;
+  setSavedIndicator('unsaved');
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { saveTimer = null; save(); }, 700);
+}
+
+window.addEventListener('beforeunload', e => {
+  if (savePending || saving) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+document.addEventListener('keydown', e => {
+  const cmdOrCtrl = e.metaKey || e.ctrlKey;
+  if (cmdOrCtrl && (e.key === 's' || e.key === 'S')) {
+    e.preventDefault();
+    save();
+  }
+});
+
+// Autosave: any input/change inside the generated form, the hand-typed
+// rules, or the settings controls schedules a debounced save. Event
+// delegation on the containers covers fields buildForm()/ruleRow() add later.
+$('form').addEventListener('input', scheduleSave);
+$('form').addEventListener('change', scheduleSave);
+$('rules').addEventListener('input', scheduleSave);
+$('rules').addEventListener('change', scheduleSave);
+
+const AUTOSAVE_SETTINGS_IDS = ['llmScope', 'provider', 'model', 'apiKey', 'baseUrl', 'overwrite'];
+for (const id of AUTOSAVE_SETTINGS_IDS) {
+  $(id).addEventListener('input', scheduleSave);
+  $(id).addEventListener('change', scheduleSave);
 }
 
 $('resume').addEventListener('change', e => {
@@ -191,6 +329,7 @@ $('resume').addEventListener('change', e => {
     $('resumeName').textContent = file.name;
     $('resumeName').classList.remove('none');
     syncExtractGate();
+    scheduleSave();
     if (!$('extractBtn').disabled) runExtraction();
   };
   fr.readAsDataURL(file);
@@ -218,18 +357,26 @@ $('importFile').addEventListener('change', e => {
   if (!file) return;
   const fr = new FileReader();
   fr.onload = () => {
+    let data;
     try {
-      const data = JSON.parse(fr.result);
+      data = JSON.parse(fr.result);
+    } catch {
+      alert('That file is not a Job Autofill record.');
+      return;
+    }
+    // load() may still be in flight (it fetches from chrome.storage before
+    // marking `loaded`); save() is a no-op until then, so wait for it —
+    // otherwise an import right after opening the page is silently dropped.
+    ready.then(() => {
       for (const key of Object.keys(els)) if (data[key] !== undefined) els[key]().value = data[key];
       $('rules').innerHTML = '';
       const handRules = (data.customRules || []).filter(r => !r.learned);
       (handRules.length ? handRules : [{ match: '', value: '' }]).forEach(r => $('rules').appendChild(ruleRow(r)));
       learnedRules = (data.customRules || []).filter(r => r.learned);
       renderLearnedRules();
+      updateCompleteness();
       save();
-    } catch {
-      alert('That file is not a Job Autofill record.');
-    }
+    });
   };
   fr.readAsText(file);
 });
@@ -274,9 +421,9 @@ async function runExtraction() {
       const row = document.createElement('div');
       row.className = 'proposed';
       row.innerHTML = `
-        <input type="checkbox" checked data-key="${key}" aria-label="Use ${FIELD_LABELS[key] || key}">
-        <span class="k">${FIELD_LABELS[key] || key}</span>
-        <span class="v" title="${value.replace(/"/g, '&quot;')}">${value.slice(0, 140).replace(/</g, '&lt;')}</span>`;
+        <input type="checkbox" checked data-key="${esc(key)}" aria-label="Use ${esc(FIELD_LABELS[key] || key)}">
+        <span class="k">${esc(FIELD_LABELS[key] || key)}</span>
+        <span class="v" title="${esc(value)}">${esc(value.slice(0, 140))}</span>`;
       host.appendChild(row);
     });
     const applyBar = document.createElement('div');
@@ -289,6 +436,8 @@ async function runExtraction() {
         const value = proposed.find(([k]) => k === key)?.[1];
         if (els[key] && value !== undefined) els[key]().value = value;
       });
+      syncEmailWarning();
+      updateCompleteness();
       $('extractStatus').textContent = 'Copied in. Press Save record to keep it.';
       host.innerHTML = '';
     };
@@ -305,4 +454,4 @@ $('provider').addEventListener('change', syncExtractGate);
 $('apiKey').addEventListener('input', syncExtractGate);
 
 buildForm();
-load();
+const ready = load();

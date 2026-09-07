@@ -9,22 +9,35 @@
     display: flex; align-items: center; justify-content: space-between;
     padding: 13px 16px 12px; border-bottom: 1px solid var(--rule);
   }
-  .state { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--carbon); }
-
-  .act { padding: 16px 16px 14px; }
-  #fill { width: 100%; padding: 12px; font-size: 14px; }
-  .keys { text-align: center; margin: 9px 0 0; font-size: 11.5px; color: var(--faint); }
-  kbd {
-    font: 11px/1 var(--mono); background: var(--paper); border: 1px solid var(--rule);
-    border-radius: 4px; padding: 2px 5px; color: var(--muted);
+  .state {
+    display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint);
+    background: none; border: none; padding: 0; cursor: pointer; font-family: var(--sans);
   }
-  kbd + kbd { margin-left: 3px; }
-  .keys a { color: var(--carbon); }
+  .state:hover { color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--carbon); flex: none; }
+
+  /* Record health: three small facts about whether a fill will actually do anything.
+     Colours/borders for .chip and .chip.ok live in ui.css (shared with options.js);
+     this popup only adds the row layout and the clickable-shortcut affordance. */
+  .chips { display: flex; gap: 6px; padding: 12px 16px 0; flex-wrap: wrap; }
+  .chips .chip {
+    flex: 1; text-align: center; cursor: default;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .chip.clickable { cursor: pointer; }
+  .chip.clickable:hover { border-color: var(--faint); }
+  .chip.ok.clickable:hover { filter: brightness(1.05); }
+
+  .act { padding: 14px 16px 4px; }
+  #fill { width: 100%; padding: 12px; font-size: 14px; }
+
+  .overwrite { display: flex; align-items: center; gap: 7px; margin: 10px 2px 0; }
+  .overwrite input { margin: 0; }
+  .overwrite label { margin: 0; font-size: 12px; color: var(--muted); cursor: pointer; }
 
   /* The tally is the honest core of this thing: what moved, what a model wrote,
      what is still yours to answer. Numerals align on a single violet rule. */
-  .tally { margin: 0 16px; border-top: 1px solid var(--rule); padding: 12px 0 2px; }
+  .tally { margin: 14px 16px 0; border-top: 1px solid var(--rule); padding: 12px 0 2px; }
   .tally .r { display: grid; grid-template-columns: 26px 1fr; gap: 11px; align-items: baseline; padding: 3px 0; }
   .tally .n { font: 500 15px/1.2 var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
   .tally .t { font-size: 12.5px; color: var(--muted); }
@@ -39,13 +52,29 @@
   #status:empty { display: none; }
   #status .warn { color: var(--check); }
 
-  .left-list { margin: 12px 16px 0; padding: 11px 0 0; border-top: 1px solid var(--rule); }
-  .left-list h3 { font: 500 12px/1.3 var(--mono); color: var(--muted); margin: 0 0 6px; }
-  .left-list ul { margin: 0; padding: 0 0 0 11px; list-style: none; border-left: 1px solid var(--rule); }
-  .left-list li {
-    font-size: 12px; color: var(--faint); padding: 3px 0;
+  .stale { margin: 8px 16px 0; font: 11px/1.4 var(--mono); color: var(--faint); }
+  .stale:empty { display: none; }
+
+  .lists { margin: 12px 16px 0; }
+  details { border-top: 1px solid var(--rule); padding: 10px 0; }
+  details summary {
+    font: 500 12px/1.3 var(--mono); color: var(--muted); cursor: pointer;
+    list-style: none; display: flex; align-items: center; justify-content: space-between;
+  }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::after { content: '+'; color: var(--faint); font-size: 13px; }
+  details[open] summary::after { content: '−'; }
+  details .rows { margin: 8px 0 0; padding: 0 0 0 11px; border-left: 1px solid var(--rule); }
+
+  button.row {
+    display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 0;
+    padding: 3px 0; font: 12px/1.4 var(--sans); color: var(--faint);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  button.row:hover { color: var(--carbon); }
+  button.row:disabled { cursor: default; color: var(--faint); }
+  button.row .miss { color: var(--check); font-size: 11px; margin-left: 6px; }
+  button.row .via { color: var(--faint); }
 
   .meta { margin: 12px 16px 0; font: 11px/1.5 var(--mono); color: var(--faint); }
   .meta:empty { display: none; }
@@ -56,17 +85,44 @@
 
 <div class="head">
   <h1>job autofill</h1>
-  <span class="state"><span class="dot" id="dot"></span><span id="ready">record loaded</span></span>
+  <button class="state" id="statusline" type="button">
+    <span class="dot" id="dot"></span><span id="ready">record loaded</span>
+  </button>
+</div>
+
+<div class="chips">
+  <button class="chip" id="chip-resume" type="button">resume</button>
+  <button class="chip" id="chip-model" type="button">model</button>
+  <button class="chip" id="chip-shortcut" type="button">shortcut</button>
 </div>
 
 <div class="act">
   <button class="primary" id="fill">Fill this form</button>
-  <p class="keys" id="keys"></p>
+  <div class="overwrite">
+    <input type="checkbox" id="overwrite">
+    <label for="overwrite">Replace answers already on the page</label>
+  </div>
 </div>
 
 <div class="tally" id="tally" hidden></div>
 <div id="status"></div>
-<div class="left-list" id="left" hidden></div>
+<p class="stale" id="stale"></p>
+
+<div class="lists" id="lists" hidden>
+  <details id="d-filled">
+    <summary>filled <span class="count" id="c-filled"></span></summary>
+    <div class="rows" id="r-filled"></div>
+  </details>
+  <details id="d-left" open>
+    <summary>left for you <span class="count" id="c-left"></span></summary>
+    <div class="rows" id="r-left"></div>
+  </details>
+  <details id="d-model">
+    <summary>written by the model — read these <span class="count" id="c-model"></span></summary>
+    <div class="rows" id="r-model"></div>
+  </details>
+</div>
+
 <p class="meta" id="meta"></p>
 
 <div class="foot">

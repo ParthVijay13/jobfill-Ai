@@ -45,7 +45,7 @@ async function fill(tabId) {
   const runs = frames.map(f => f.result).filter(Boolean);
   const agg = {
     filled: 0, scanned: 0, visible: 0, matchedButEmpty: 0, alreadyFilled: 0,
-    keys: [], unmatched: [], open: [], emptyKeys: [], frames: runs.length, profileKeys,
+    keys: [], unmatched: [], open: [], emptyKeys: [], filledFields: [], frames: runs.length, profileKeys,
     company: '', role: ''
   };
   for (const r of runs) {
@@ -58,6 +58,7 @@ async function fill(tabId) {
     agg.emptyKeys.push(...(r.emptyKeys || []));
     agg.unmatched.push(...(r.unmatched || []));
     agg.open.push(...(r.open || []));
+    agg.filledFields.push(...(r.filledFields || []));
     if (!agg.company && r.company) agg.company = r.company;
     if (!agg.role && r.role) agg.role = r.role;
   }
@@ -88,6 +89,7 @@ async function fill(tabId) {
   }
 
   const answeredIds = new Set(answers.map(a => a.id));
+  agg.answeredIds = answers.map(a => a.id);
   // "Left for you" means exactly one thing everywhere: a field nothing could answer.
   const unanswered = agg.open.filter(f => !f.current && !answeredIds.has(f.id));
   agg.left = unanswered.length;
@@ -110,6 +112,15 @@ async function fill(tabId) {
       func: (p, u, c) => (window.__jobAutofillAnnotate ? window.__jobAutofillAnnotate(p, u, c) : null)
     }).catch(() => {});
   }
+
+  // Remembered only for the life of the browser session, and only the shape of the
+  // run (never the profile or resumeData) — so the popup can redraw its last result
+  // when it is reopened without re-running the fill.
+  let url = '';
+  try {
+    url = (await chrome.tabs.get(tabId))?.url || '';
+  } catch { /* tab may already be gone */ }
+  chrome.storage.session?.set({ ['lastFill:' + tabId]: { at: Date.now(), url, ...agg } }).catch(() => {});
 
   return agg;
 }
@@ -193,6 +204,24 @@ chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
   }
   if (msg?.type === 'EXTRACT_RESUME') {
     extractResume(msg.text, msg.settings).then(sendResponse).catch(e => sendResponse({ error: e.message }));
+    return true;
+  }
+  if (msg?.type === 'FOCUS_FIELD') {
+    chrome.scripting.executeScript({
+      target: { tabId: msg.tabId, allFrames: true },
+      args: [msg.id],
+      func: id => !!(window.__jobAutofillFocus && window.__jobAutofillFocus(id))
+    }).then(results => sendResponse({ found: results.some(r => r.result) }))
+      .catch(() => sendResponse({ found: false }));
+    return true;
+  }
+  if (msg?.type === 'SET_OVERWRITE') {
+    (async () => {
+      const { settings = {} } = await chrome.storage.local.get('settings');
+      const next = { ...DEFAULT_SETTINGS, ...settings, overwrite: !!msg.overwrite };
+      await chrome.storage.local.set({ settings: next });
+      sendResponse({ ok: true });
+    })();
     return true;
   }
 });

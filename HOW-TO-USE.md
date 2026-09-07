@@ -11,14 +11,20 @@ You open the application, press one key, read what it wrote, and submit yourself
 
 | | |
 |---|---|
-| Fills | Text fields, dropdowns, radio buttons, textareas, and resume file uploads |
-| Skips on purpose | Passwords, payment fields, **checkboxes** (consent / "I agree" boxes are always yours), and Chrome's own pages |
+| Fills | Text fields, dropdowns (native, and button/`role=combobox` widgets), radio buttons (native and ARIA), yes/no button pairs, checkbox groups, contenteditable rich-text boxes, textareas, split date fields, and resume file uploads |
+| Skips on purpose | Passwords, payment fields, **consent / "I agree" boxes** (terms, certification, privacy, "send me updates or alerts" — always yours to tick), and Chrome's own pages |
 | Leaves alone | Any field that already has a value, unless you turn on *Overwrite* |
 | Never does | Submit, click Next, or create accounts |
 
+**On checkboxes specifically:** a checkbox that is a question about you — "I am willing to relocate",
+"I do not require sponsorship", a skills or pronouns checkbox group — is filled from your record like
+any other yes/no answer or multi-pick group. A checkbox that asks you to agree to something — terms,
+privacy, certification, a "send me updates" opt-in — is always left for you to tick by hand, and the
+extension never clicks one of those on your behalf.
+
 It works in two layers:
 
-1. **Rules** — a matcher reads each field's label, `aria-label`, legend, placeholder, `name`, `id` and the nearest text around it, then maps it to a profile entry. This is deterministic and free, and it is what handles Greenhouse / Lever / Ashby markup that has no real `<label>` tags.
+1. **Rules** — a matcher reads each field's label, `aria-label`, legend, placeholder, `name`, `id` and the nearest text around it, then maps it to a profile entry. This is deterministic and free, and it is what handles Greenhouse / Lever / Ashby markup that has no real `<label>` tags. It also finds fields inside open shadow-DOM roots, ARIA radio groups and yes/no button pairs (the Ashby-style controls with no native `<input type=radio>`), button-driven dropdowns built as `role="combobox"` (Workday, MUI, Headless UI, Radix), and rich-text `contenteditable` editors.
 2. **The model (optional)** — anything the rules could not match gets handed to an LLM with your profile. Off by default. Turn it on only if you want the essay questions attempted.
 
 ---
@@ -58,21 +64,34 @@ Fill in what applies. Every box you leave blank is a field the extension will sk
 
 | Section | What goes in it |
 |---|---|
-| **Basics** | First / last / full / preferred name, email, phone |
+| **Basics** | First / middle / last / full / preferred name, email, phone |
 | **Links** | LinkedIn, GitHub, portfolio, X |
-| **Location** | Address, city, state, PIN/ZIP, country |
-| **Work** | Current company & title, years of experience, notice period, current & expected CTC, earliest start date, and three Yes/No answers: willing to relocate, authorised to work, needs sponsorship |
+| **Location** | Address, address line 2 (apt / suite), city, state, PIN/ZIP, country, citizenship / nationality |
+| **Work** | Current company & title, skills, years of experience, notice period, current & expected CTC, earliest start date, languages spoken, willing to travel, and Yes/No answers: willing to relocate, authorised to work, needs sponsorship, currently employed, 18 or older, worked here before, relatives at this company, open to remote work |
 | **Education** | College, degree, branch, graduation year, CGPA |
 | **Writing** | Short summary, cover letter, **detailed experience**, how you heard about us |
 | **Voluntary disclosures** | Gender, pronouns, race, Hispanic/Latino, veteran, disability, date of birth — the EEO block most US forms ask for. Leave blank to answer those by hand. |
 
-> **The one that matters most:** *Full name*, *email* and *phone*. If those three are empty the popup shows an amber dot and says so, and most forms will fill almost nothing.
+A few of these are worked out for you rather than typed twice:
 
-### Step 5 — press **Save profile**
+- **18 or older** — leave it blank and it is worked out from your date of birth the moment a form asks.
+- **Signature boxes** ("type your name to sign", "electronic signature") — filled with your full name.
+- **"Today's date" boxes** (date signed, date of submission) — filled with today's date, in whatever format the field wants.
+- **Phone country-code dropdowns** — answered from the `+` prefix on your phone number, so write it as `+91 98765 43210` and both the phone field and a separate country-code picker are covered.
 
-The button is in the bar at the bottom of the options page. **Nothing is stored until you press it.** Typing into the boxes and closing the tab saves nothing — this is the single most common reason people see "0 fields filled".
+> **The one that matters most:** *Full name*, *email* and *phone*. If your record has none of a name,
+> email or phone, the popup's status dot turns amber and says "no record yet", and most forms will
+> fill almost nothing.
 
-You'll see *saved* appear next to the button.
+### Step 5 — let it save (or press **Save profile**)
+
+The record page autosaves: 700ms after you stop typing, it writes to the browser on its own. The bar
+at the bottom of the page shows *unsaved* while a save is pending, *saving…* while it's in flight, and
+*saved* once it lands. <kbd>⌘</kbd>/<kbd>Ctrl</kbd><kbd>S</kbd> saves immediately, and the **Save
+profile** button is still there if you'd rather trigger it yourself.
+
+There's also a completeness meter above the form: "n of m entries filled" with a thin progress bar,
+and a line telling you what's still missing among the essentials — e.g. "Still missing: phone, resume".
 
 ### Step 6 — attach your resume
 
@@ -81,7 +100,7 @@ Same options page, **Resume file** section. Pick your PDF (or .doc/.docx).
 - Must be **under 4 MB** — Chrome's storage rejects anything bigger and you'll get an alert.
 - It's stored inside the browser and attached to file-upload inputs automatically.
 - Alternative: drop a file literally named `resume.pdf` into this folder. That becomes the fallback for any install.
-- Press **Save profile** again after attaching.
+- It's saved automatically once attached, same as everything else on the page.
 
 ---
 
@@ -93,7 +112,7 @@ Same options page, **Resume file** section. Pick your PDF (or .doc/.docx).
    Chrome actually gave it — if another extension had already claimed it, the popup says so and links
    you to `chrome://extensions/shortcuts` to pick your own.
 3. Read what it wrote.
-4. Tick the consent checkboxes yourself, fix anything wrong, and submit.
+4. Tick the consent checkboxes yourself (it never touches those), fix anything wrong, and submit.
 
 ### Reading the colours
 
@@ -145,9 +164,44 @@ field as you scroll and vanish when it does. At most 24 at a time.
 
 Write dates in your record however you naturally would — `15/03/1998`, `15 March 1998`, `March 15, 1998`
 or `1998-03-15`. When a form uses a real date picker, the value is converted to the format that picker
-demands (`date`, `month` and `datetime-local` are all handled). Where the day and month are both
-plausible, day-first is assumed. Anything it cannot parse is left alone rather than written and
-silently blanked by the browser.
+demands (`date`, `month` and `datetime-local` are all handled). A plain text field whose placeholder is
+itself a date format — `MM/DD/YYYY`, `DD-MM-YYYY` — is also filled correctly, in that exact format. A
+form that splits the date into separate month / day / year boxes (or selects) is filled part by part.
+Where the day and month are both plausible, day-first is assumed. Anything it cannot parse is left
+alone rather than written and silently blanked by the browser.
+
+**Two boxes fill themselves from other things you've already written:** a *signature* box ("type your
+name to sign", "electronic signature") gets your full name, and a *today's date* box (date signed, date
+of submission) gets today's date. And if you leave **18 or older** blank in your record, it's worked
+out for you from your date of birth the moment a form asks.
+
+### Dropdowns, brackets and aliases
+
+Beyond a plain `<select>`, this now handles the dropdowns built out of a button that opens a floating
+list — the pattern Workday, MUI, Headless UI and Radix all use instead of a native `<select>`. It
+opens the widget, reads whatever options appear, picks the closest match, clicks it, and closes
+anything it opened without a match rather than leaving it stuck open.
+
+Matching options is smarter than an exact-text match:
+
+- **Experience and notice-period brackets** — "2-4 years" or "1 month" is solved from the plain number
+  in your record even when none of the option's words match.
+- **Degree families** — write `B.Tech` in your record and it still matches an option that only says
+  "Bachelor's Degree"; the same works for Master's, Doctorate, Associate, high school and diploma.
+- **Country and state aliases** — `USA` matches "United States", `California` matches an option that
+  only offers `CA`, and the same goes for Canadian provinces.
+- **Phone country-code dropdowns** — answered from the `+` prefix on your phone number, so
+  `+91 98765 43210` in your record answers a country-code picker with India / +91 on its own.
+- **"Decline to answer" options** — a "Prefer not to say" style option is recognised as neither Yes
+  nor No, so a Yes/No question is never accidentally answered "No" when you'd rather not say.
+
+### ARIA radios, yes/no buttons and rich-text boxes
+
+Some sites (Ashby in particular) build a "radio group" or a yes/no pair out of `role="radio"` or a pair
+of buttons with `aria-pressed`, with no real `<input type="radio">` underneath. Those are found and
+clicked the same as a native radio group. Likewise, a cover-letter or "why us" box built as a
+rich-text/`contenteditable` editor instead of a plain `<textarea>` gets the same text a plain box would.
+Forms rendered inside an open shadow-DOM root are found and filled too.
 
 ### Skills and other tag fields
 
@@ -161,27 +215,43 @@ shut for as long as the extension is typing. It still never submits anything for
 ### Resumes
 
 If the upload field already holds a file, it is left alone — no second copy is attached. Turn on
-**Replace answers that are already filled in** if you want it swapped for the one in your record.
+**Replace answers that are already filled in** — the toggle now lives right in the popup, under the
+**Fill this form** button — if you want it swapped for the one in your record.
 
 ### Reading the popup
+
+Before you even press fill, the popup's header shows three status chips: **record** (whether one is
+saved, and whose), **resume** (attached or not), **model** (on with which provider, or off), and
+**shortcut** (the keys Chrome actually has bound, or "not set" with a link to fix it). The **Overwrite**
+toggle lives here too, right under the **Fill this form** button.
 
 After a fill, the popup tells you:
 
 - A tally: how many came **from your record**, how many were **written by the model**, how many are
   **left for you**. The three counts are coloured to match the outlines on the page.
+- Two expandable lists — **Filled** and **Left for you** (and **Written by the model** when it ran) —
+  and every row in them is clickable: click one and the page scrolls to and focuses that exact field,
+  so you don't have to hunt for it. A row for a field that's no longer on the page (a later wizard step
+  moved past it) says so instead of doing nothing.
 - `Nothing saved for: notice period, expected ctc` — gaps this form exposed in your record. Go add
   them; the next form gets them free.
-- **left for you** — up to 6 questions it couldn't match at all
 - A closing line: how many fields it scanned, across how many frames, and how many entries your
   record holds
+
+The popup also remembers the last fill's result for each tab. Reopen it on the same page — without
+navigating away — and you'll see that same summary again, marked with how long ago it ran, rather than
+a blank popup.
 
 ### Undo
 
 **Undo the fill**, in the popup or on the slip. Be aware of what it can and cannot restore:
 
-- ✅ Restores text fields, textareas, dropdowns and radio buttons — whether a rule or the model filled them
+- ✅ Restores text fields, textareas, dropdowns (including button/`role=combobox` widgets), radio
+  buttons (native and ARIA), yes/no and multi-pick checkboxes, and contenteditable boxes — whether a
+  rule or the model filled them
 - ❌ Does **not** detach an uploaded resume, or remove tags already added to a skills field
-- ❌ Never touches consent or agreement checkboxes, so there is nothing to undo — those stay yours
+- ❌ Never touches consent or agreement checkboxes, so there is nothing to undo there — those were
+  never filled in the first place, and stay yours
 
 If you need a truly clean slate, reload the page.
 
@@ -223,7 +293,7 @@ Options page → **Model fallback**. Three settings:
 | **On fields the rules could not match** | Only unmatched fields are sent. One request per fill. Recommended if you want it at all. |
 | **On every field** | Rule-filled fields go too, with their current values, so the model can correct a bad match. Slower, more tokens. |
 
-To enable it: pick a provider, paste an API key, press **Save profile**.
+To enable it: pick a provider, paste an API key — it autosaves, or press **Save profile** if you want it saved immediately.
 
 | Provider | Free tier | Get a key |
 |---|---|---|
@@ -250,11 +320,11 @@ The popup tells you which of these it is. In order of likelihood:
 
 | Popup says | Cause | Fix |
 |---|---|---|
-| "Your profile is empty" | You typed into options but never pressed **Save profile** | Press it |
+| "Your record is empty" | You haven't filled in the record page yet | Open **Edit your record** and add at least your name, email and phone — it autosaves as you go |
 | "No form fields on this page" | The application is behind an **Apply** button, or on a later step | Click through to the real form first |
 | "Found N fields but none are visible" | Page still loading, or the fields are on a later step of the wizard | Wait a second and retry |
-| "Recognised N fields but your profile has nothing saved for…" | Real profile gaps | Add those entries |
-| "All N fields already had values" | The site pre-filled them (often from a resume parse) | Turn on **Overwrite** in options |
+| "Recognised N fields but your record has nothing saved for…" | Real record gaps | Add those entries |
+| "All N fields already had values" | The site pre-filled them (often from a resume parse) | Turn on **Overwrite** — the toggle is in the popup itself, under **Fill this form** |
 | "Saw N fields but matched none" | Unusual markup | Add a **Your own answer** rule, or set the model to *every field* |
 | "Cannot run here" | A `chrome://` page or the Web Store | Nothing to do — Chrome blocks all extensions there |
 
@@ -270,7 +340,7 @@ The popup tells you which of these it is. In order of likelihood:
 |---|---|
 | **Greenhouse, Lever, Ashby, Workable, Recruitee, Breezy** | Best case. Contact fields, links, resume upload and the EEO block usually fill in one press. |
 | **SmartRecruiters** | Works — form is in an iframe, which is handled. |
-| **Workday** | The hard one. Its custom widgets aren't real `<select>` elements, so expect to do the dropdowns and often the resume by hand. Names, email and phone still land. |
+| **Workday** | Better than before — its `role="combobox"` dropdowns (not real `<select>` elements) are now opened, read and clicked like any other dropdown, and its phone country-code picker is answered from your phone number. Still the one that fights back the hardest overall: expect to finish some dropdowns and often the resume by hand. Names, email and phone land reliably. |
 | **Company career pages** | Varies. Whatever it misses, add to *Your own answers* once and it's solved forever. |
 
 ---
@@ -289,7 +359,7 @@ Worth exporting once you've built up a good set of custom answers.
 ## 9. Before you hit Submit — a checklist
 
 1. Read every **amber** field, word for word.
-2. Tick the consent / agreement checkboxes — the extension never touches them.
+2. Tick the consent / terms / certification / "send me updates" checkboxes yourself — the extension never touches those.
 3. Check the resume actually attached (some sites, Workday especially, show a filename only after processing).
 4. Check salary, notice period and visa answers — these are the ones a wrong autofill costs you most.
 5. Check the company name in any "why us" answer is the right company.

@@ -5,6 +5,21 @@ actually does — do not soften it, because the Privacy tab answers are a bindin
 
 ---
 
+## What's new in 1.1
+
+This update teaches the extension to handle far more of the controls real application forms
+actually use — dropdowns built from a button instead of a real `<select>` (the pattern Workday,
+and several popular UI frameworks, all rely on), ARIA-style radio buttons and yes/no button pairs,
+rich-text cover-letter boxes, and forms split across separate month/day/year date fields. It also
+now fills more of the yes/no and multi-pick questions a form asks — willing to relocate, currently
+employed, worked here before, open to remote — while still never touching a consent, terms or
+"send me updates" checkbox; those stay yours to tick. The record page now saves automatically as
+you type, with a completeness meter showing what's still missing, and the popup gained at-a-glance
+status chips and a clickable list of filled and left-over fields that jump you straight to them on
+the page.
+
+---
+
 ## Store Listing tab
 
 **Item name** — comes from `manifest.json` `"name"`, max 75 characters. To change it, edit the manifest and rebuild.

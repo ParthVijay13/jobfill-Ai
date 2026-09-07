@@ -88,6 +88,7 @@ Rules:
 - Never invent a fact that is not in the profile. No fabricated dates, employers, degrees, numbers or authorisations. If the profile does not support an answer, omit that field entirely.
 - This is the strict one: never narrate an incident, project, decision or metric that is not written in the profile. A question like "describe a system you built" or "tell us about a hard bug" may only be answered by restating what the profile actually says, in the candidate's words. If the profile has no material for it, OMIT the field — a blank the candidate fills in himself is always better than a story he will have to defend in an interview.
 - kind "select" or "radio": value MUST be exactly one of the listed options, copied verbatim. If none is truthful, omit the field.
+- kind "checkbox": value is one or more of the listed options, comma separated, copied verbatim. Omit if none is truthful.
 - kind "textarea": write in the candidate's first person, plain and specific, drawing on their real experience in the profile. No flattery, no filler openers. Two short paragraphs at most unless the field clearly wants more.
 - kind "text": a phrase, not a sentence, unless the label asks for prose.
 - Respect maxLength when given.
